@@ -1,0 +1,22 @@
+# 依赖与构建产物
+node_modules/
+dist/
+*.tsbuildinfo
+
+# 本地环境变量（天地图 key 等）
+.env.local
+.env.*.local
+
+# 工具与自动化产物
+.workbuddy-ai/
+screenshots/
+*.log
+
+# 部署产物（服务器地址/账号通过环境变量传入，不落盘）
+deploy/dem/
+deploy/*.tar.gz
+deploy/__pycache__/
+
+# 系统文件
+.DS_Store
+Thumbs.db

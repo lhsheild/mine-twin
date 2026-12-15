@@ -1,0 +1,158 @@
+# MineTwin · 透明矿山数字孪生
+
+[![Three.js](https://img.shields.io/badge/Three.js-0.187-000?logo=three.js&logoColor=white)](https://threejs.org/)
+[![WebGPU](https://img.shields.io/badge/WebGPU-WebGL2%20fallback-5a4fcf)](#)
+[![Vue 3](https://img.shields.io/badge/Vue-3.5-42b883?logo=vue.js&logoColor=white)](https://vuejs.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+**A Cesium-style spherical quadtree tile pyramid built on Three.js WebGPURenderer**, demonstrated with a transparent open-pit mine digital twin (Vue 3 + TypeScript + Vite). All imagery and terrain live on **one 6371 km sphere**; tiles split/merge by on-screen pixel size, load on demand, and stay seamless from a 1700 m site view out to a 24 000 km globe view.
+
+基于 **Vue 3 + Three.js（WebGPURenderer + TSL）** 的数智化矿山演示项目：核心是一套**自研的球面四叉树瓦片金字塔**（类 Cesium 的单球按需加载），外面套了一个桂西堆积型铝土矿露天矿的三维数字孪生场景。
+所有地形、地质、生产与监测数据均为**程序化合成的演示数据**，不包含任何真实矿山资料。
+
+![xray](docs/images/hero-xray-pit.jpg)
+
+| 实景模式 | 地球视图（单球面瓦片金字塔） |
+|---|---|
+| ![solid](docs/images/site-solid.jpg) | ![globe](docs/images/globe.jpg) |
+| **近景采场（贴地矿卡）** | **移动端** |
+| ![closeup](docs/images/site-closeup.jpg) | ![mobile](docs/images/mobile.jpg) |
+
+## 功能
+
+- **类 Cesium 的球面四叉树瓦片金字塔（按需加载）**：所有影像与地形都贴在**同一个半径 6371 km 的球面**上，一套连续相机从 1700 m 一路拉到 24000 km（地球）**不切模式、不硬切**：
+  - 从 z=2 的 16 张根瓦片出发，按「瓦片在屏幕上的像素边长」`edge / (d - radius*0.25) * focal` 递归四分，`edgePx > 380` 且 `z < 17` 才分裂；近景实际只渲染 z=13–17 的叶子（约 110–150 张），远景自动收敛到 z=2–6；
+  - 每帧做三重剔除：视锥（`Frustum` 球测试）、地平线（`cosC < limbCos*cos(angRad) - limbSin*sin(angRad)`，球面可见球冠判定）、雾距；只对可见瓦片发起请求；
+  - 加载调度（**根瓦片常驻**）：根瓦片永远最高优先级且不淘汰；祖先链（粗→细）优先于叶子（按屏幕尺寸），`MAX_JOBS` 20 个瓦片任务并发 × 28 个图片请求（移动端 8 × 12），单个图片请求 20 s 超时防止挂起占槽；队列中超过 0.6 s 不再需要的请求直接丢弃；失败重试 3 次（根瓦片无限重试）；
+  - 渲染兜底：叶子未就绪时由**最近的已就绪祖先兜底**（根瓦片常驻 ⇒ 任何可见叶子必然有已就绪祖先，不会出现空洞），就绪后 0.22 s 内 `opacityNode` 淡入覆盖；
+  - 节点 LRU：ready 瓦片上限 720（移动端 420），每 1.2 s 回收 2.5 s 未被需要的空闲/失败节点；超限时只淘汰「不在当前渲染集且不是任何叶子祖先」的 ready 瓦片（根瓦片与当前路径永不淘汰），几何/材质/纹理一并 dispose；
+  - 影像 `img_w` 到 z=17（`t0`–`t7` 八个子域轮询）；注记 `cia_w` 实测 z16/z17 为空图，故注记封顶 z15，z16 从 z15 祖先裁切 2× 放大，z17 不带注记（避免 4× 模糊大字）；高程分级共享：z≤10 不用 DEM（球面）、z11–12 共用 z9 粗 DEM、z13 用 z10、z≥14 用 z14 精细 DEM，启动后后台预热 z9/z10 共 50 张粗 DEM（±144 km / ±72 km），中间层级不再等待高程请求；
+  - 相机近/远裁剪面按距离动态保持固定比例（`far = near × 40000`），任意缩放级别深度精度一致；雾距、天空/深空背景随高度过渡；
+  - 顶部「地球 / 全景 / 采场 / 选厂 / 尾矿库」按钮用球面方向插值 + 对数距离插值的平滑飞行（`startFlight / stepFlight`），用户一拖动/滚轮即中断。
+- **真实地形与影像**：站点位于广西平果市附近（107.62°E, 23.36°N），锚点取 z=15 中心瓦片 `(26179,14196)` 的中心；锚点处 +X 东、+Y 天顶、-Z 北，地形瓦片顶点 = `lonLatToDir(lon,lat) * (R + h) + (0,-R,0)`。真实喀斯特山地直接进网格；z≥14 且落在场地范围内的瓦片顶点叠加合成采场（10 级台阶）/排土场/尾矿库/选厂整平与色调。
+- **地球视图**：顶部「地球」按钮飞到全球视图——所有内容本来就在球上，飞行只是把相机拉到 24000 km；球体完整无缺口，光点 + 光柱 + 脉冲环标记随距离缩放；底图即同一套 z=2 根瓦片（天地图全球影像）。
+- **实景模式**：真实影像地形上叠加合成采场（10 级台阶 + 盘山运输道路开挖）、排土场、尾矿库、选矿厂；20 辆矿卡沿运输路线实时运行（六轮采样渲染地表做最小二乘平面拟合，贴地 + 俯仰/侧倾 + 悬挂平滑 + 坡度重力调制）；9 个监测点（边坡 GNSS / 水位 / 粉尘 / 噪声）。
+- **透视模式**：地表半透明，地下矿体按 Al₂O₃ 品位体渲染（TSL 光线步进，72 步前向合成），支持东西向任意剖切面。
+- **钻孔**：42 个合成钻孔，四段地层柱（覆盖层 / 黏土岩 / 铝土矿层 / 灰岩）。
+- **安全预警**：阈值状态机（正常/关注/超限），超限时场景红色脉冲 + 撤离路线动画 + 告警横幅 + 事件流；可点击「模拟边坡位移突增」触发演练。
+- **渲染后端**：优先 WebGPU（WGSL），浏览器不支持时自动回退 WebGL2（GLSL），顶栏实时显示当前后端。
+- **移动浏览器兼容**：手机 / 平板触屏可用，桌面端布局不受影响：
+  - 触屏手势：单指旋转、双指捏合缩放 + 平移（OrbitControls 触摸映射），画布 `touch-action: none`，禁用双击缩放与下拉刷新，`100dvh` 适配地址栏伸缩，`viewport-fit=cover` + `env(safe-area-inset-*)` 适配刘海屏；
+  - 响应式 HUD（≤900px）：顶栏压成两行（品牌 + 后端/FPS，视图按钮独立一行可横向滑动），左右面板改为底部抽屉（底部工具条「控制 / 监测 / 透视·实景」切换，带遮罩与「完成」按钮），告警横幅贴顶自适应，图例隐藏，监测指标改两列网格；手机横屏（高度 ≤480px）顶栏再压成单行；
+  - 竖屏相机：按目标水平视场（约 62°）反推垂直 FOV（上限 78°），避免窄屏视野过窄；地球视图按 FOV 比例拉近，竖屏下球体依然饱满；
+  - 低性能档（触屏 / 窄屏自动启用）：像素比封顶 1.5（桌面 1.75）、关闭实时阴影、瓦片 `splitPx` 380→320、`maxJobs` 20→8、`maxNodes` 720→420、图片并发 28→12、捏合缩放速度 ×1.35。
+
+## 数据来源
+
+| 数据 | 来源 | 说明 |
+|---|---|---|
+| 影像 / 注记 | 天地图 DataServer（`img_w` 至 z=17、`cia_w` 至 z=15） | **需自备天地图浏览器端 key**：复制 `.env.example` 为 `.env.local` 并填 `VITE_TDT_KEY`（响应带 `Access-Control-Allow-Origin: *`，浏览器直连）；按视距与屏幕误差按需加载四叉树瓦片 |
+| 地形高程 | AWS Open Data Terrain Tiles（Terrarium 编码，封顶 z=14） | S3 无 CORS 头且国内单张延迟 1–3 s：浏览器经同源批量代理 `/dem-batch?list=z/x/y,...`（`vite.config.ts` 插件，Node 侧并行拉取后一次返回 base64，绕开浏览器同源 6 连接限制），失败回退单张 `/dem/*` 代理；瓦片按 z9/z10/z14 分级共享并后台预热 |
+| 采场 / 矿体 / 钻孔 / 矿卡 / 监测 | 程序化合成 | 仅作演示，不含真实矿山资料 |
+
+> 天地图影像/注记与 AWS Terrarium 数据各有其使用条款，商用/公开部署前请自行确认并遵守数据提供方的许可要求。本仓库不包含任何地图瓦片数据，`.env.local` 与 `deploy/dem/` 均不入库。
+
+加载失败自动降级：影像失败重试 3 次后标 failed（由祖先兜底）；DEM 失败不缓存并抛错重试，最终降级为平面网格而不拖垮影像；根瓦片无限重试保证地球视图始终可用；首屏 `isInitialReady()` 或 30 s 超时隐藏遮罩。
+
+## 运行
+
+> 包管理器统一用 **pnpm**（`pnpm-lock.yaml`；不要混用 npm，否则 pnpm 会把 npm 装的包移到 `node_modules/.ignored`）。项目 `.npmrc` 已把 registry 指向 `registry.npmmirror.com`。
+
+```bash
+pnpm install
+cp .env.example .env.local   # 填入自己的天地图 key：VITE_TDT_KEY=...
+pnpm run dev        # http://127.0.0.1:5173
+pnpm run build      # tsc --noEmit && vite build
+pnpm run preview    # http://127.0.0.1:4173
+node scripts/shot.mjs       # 无头截图冒烟测试（先启动 preview）
+node scripts/lod-shot.mjs   # 逐级缩放截图（screenshots/lod/，验证 LOD 过渡）
+node scripts/zoom-check.mjs # 真 GPU 连续快速缩放检查（从地球滚回矿区再拉回，逐帧断言 0 空洞，screenshots/zoom/）
+node scripts/truck-check.mjs # 真 GPU 矿车贴地检查（六轮轮底高度 vs 渲染地表误差 + 近景截图，screenshots/trucks/）
+node scripts/mobile-shot.mjs # 移动端模拟（390×844 @2x 触屏 + 横屏 844×390，screenshots/mobile/）
+node scripts/fetch-dem.mjs  # 下载矿区所需 Terrarium DEM 瓦片到 deploy/dem/（部署到服务器用）
+```
+
+## 部署（静态站点 + nginx 本地 DEM 瓦片）
+
+`deploy/` 提供一套可直接复用的部署方案：静态站点放在 `/var/www/mine-twin/`，DEM 瓦片下载到本地由 nginx 托管（缺失时回源 S3 并缓存），前端用 `VITE_DEM_BATCH=0` 构建后直接请求同源 `/dem/{z}/{x}/{y}.png`。步骤、nginx 配置（`deploy/nginx-mine-twin.conf`）、部署脚本（`deploy/deploy.py`，服务器地址/密码全部走环境变量）与验证脚本（`deploy/verify.mjs`、`deploy/tunnel.py`）见 [deploy/README.md](deploy/README.md)。
+
+## 目录结构
+
+```
+src/
+  main.ts / App.vue / style.css
+  device.ts                # 终端探测：isCoarsePointer / isMobileLayout / isLowPowerDevice
+  store.ts                 # Vue reactive 状态 + engineApi 命令接口 + 移动端抽屉状态
+  components/              # TopBar / LeftPanel / RightPanel / AlarmBanner / Legend
+  engine/
+    index.ts               # 渲染器、加载编排、场景装配、视图切换、主循环
+    config.ts              # 场地参数（本地 ENU 坐标：X 东 Y 上 Z 南，单位米）
+    geo/mercator.ts        # Web Mercator 瓦片数学、锚点、lonLatToDir / lonLatToLocal / tileBounds、天地图 URL
+    geo/loader.ts          # 瓦片图片加载（重试 + 20 s 超时）+ 全局并发池（桌面 28 / 移动 12）
+    geo/dem.ts             # Terrarium 高程：/dem-batch 批量请求合并 + 缓存（LRU 160）+ prefetchTerrain + 双线性采样 + loadDem
+    terrain/siteFeatures.ts # 合成工程：采场 10 级台阶 / 排土场 / 尾矿库 / 选厂整平 / 运输道路开挖 + 顶点色调（applySynthetic / siteTintAt）
+    terrain/haulRoute.ts   # 矿卡运输路线 TRUCK_ROUTE + 采场内盘山道路走廊（路面高程取光滑锥面，queryRoad/roadWeight）
+    terrain/heightfield.ts # siteRefsFor(dem) 计算合成基准 + buildTerrain / sampleHeight（场地高程场，供钻孔/监测落位）
+    geology/gradeField.ts  # 合成矿体透镜体 → 96×64×96 3D 纹理（品位/矿层掩码）
+    geology/volume.ts      # TSL 光线步进体渲染 + 剖切面
+    geology/boreholes.ts   # 合成钻孔柱状
+    scene/tileLayer.ts     # 球面四叉树瓦片金字塔：分裂/剔除/调度/合成纹理与网格/淡入/祖先兜底/LRU
+    scene/siteMarker.ts    # 地球视图站点标记（光点 + 光柱 + 脉冲环，随距离缩放）
+    scene/sky.ts           # 渐变天穹、雾、半球光、平行光阴影
+    scene/facilities.ts    # 选厂/办公区/尾矿库水面
+    scene/trucks.ts        # InstancedMesh 矿卡：2D 路线取点 + 六轮地表采样最小二乘平面拟合（贴地/俯仰/侧倾/悬挂/坡度限速）
+    scene/monitoring.ts    # 监测点可视化 + 撤离路线
+    sim/simulator.ts       # 实时数据模拟器（传感器/事件/告警）
+scripts/shot.mjs           # Playwright 无头截图（冒烟）
+scripts/lod-shot.mjs       # Playwright 逐级缩放截图（LOD 过渡检查）
+scripts/zoom-check.mjs     # Playwright 真 GPU 连续缩放检查（逐帧断言无「无已就绪祖先」的叶子）
+scripts/truck-check.mjs    # Playwright 真 GPU 矿车贴地检查（六轮轮底 vs 渲染地表误差）
+docs/00-concept.md         # 项目构思、架构、踩坑记录、演示脚本
+```
+
+## 球面四叉树瓦片金字塔（核心模块）
+
+只想要「单球面 + 按需加载」这块的话，下面这些文件就是全部核心，与矿山业务代码基本解耦：
+
+| 文件 | 职责 |
+|---|---|
+| `src/engine/geo/mercator.ts` | 瓦片数学（lon/lat ↔ tile）、锚点、`lonLatToDir / lonLatToLocal` 球面映射、`tileBounds`、天地图 URL |
+| `src/engine/geo/loader.ts` | 图片加载（重试 + 超时）+ 全局并发池 |
+| `src/engine/geo/dem.ts` | Terrarium 高程：批量请求合并、缓存、双线性采样 |
+| `src/engine/scene/tileLayer.ts` | **金字塔本体**：`TileLayer`（分裂 / 剔除 / 调度 / 祖先兜底 / 淡入 / LRU / `sampleSurfaceHeight` 地面碰撞查询） |
+
+用法（`src/engine/index.ts` 里有完整示例）：
+
+```ts
+const layer = new TileLayer(scene, refs, onProgress, { splitPx: 380, maxJobs: 20, maxNodes: 720 });
+// 每帧：
+layer.setFogFar(env.fog.far);
+layer.update(camera, container.clientHeight, dt, time);
+```
+
+- 换站点：改 `mercator.ts` 的锚点 `ANCHOR` 即可，瓦片、影像、高程全部自动跟随，不绑定广西。
+- 换影像 / 高程源：改 `tdtUrl()` 与 `dem.ts` 的取数地址（`demLevelFor()` 决定各层级共享哪一级 DEM）。
+- 不要矿山合成工程：`siteFeatures.ts` 的 `applySynthetic` 只作用于 z≥14 且靠近场地的瓦片，去掉后就是纯影像 + DEM 地形。
+- 算法细节与踩坑记录见 [docs/00-concept.md](docs/00-concept.md)（含 30 条踩坑：父节点回退渲染巨块、地平线角剔除、根瓦片常驻与 LRU、DEM 批量代理、矿车贴地等）。
+
+## 技术要点
+
+- `three@0.187` 的 `WebGPURenderer`（`three/webgpu`）+ TSL（`three/tsl`），全部材质为 NodeMaterial，一套代码跑 WebGPU / WebGL2 双后端。
+- 世界坐标系：球心 (0, -6371 km, 0)，锚点（矿区）在原点；锚点处 +X 东、+Y 天顶、-Z 北。瓦片顶点 = `lonLatToDir(lon,lat) * (R + h) + (0,-R,0)`，所有瓦片 mesh 都在世界原点，无位置偏移。
+- 瓦片纹理：`CanvasTexture` 256²，`ctx.drawImage(img)` 后叠注记（z16 裁切 z15 祖先 2× 放大、alpha 0.8；z17 不带注记）；`colorSpace = SRGB`、`anisotropy = 4`、ClampToEdge。
+- 材质：`MeshStandardNodeMaterial({ vertexColors, roughness 0.95, map, transparent: true, depthWrite: false })`，`opacityNode = alpha × modeAlphaNode`（实景 1 / 透视 0.26），`renderOrder = 4 + z`；叠加物 renderOrder：矿体 30 / 剖切面 31 / 边 32 / 监测环 40 / 撤离路线 42 / 脉冲 44 / 站点标记 60。
+- 体渲染：`Data3DTexture` + `Fn(() => { Loop(72, ...) })` 光线步进；`assign/addAssign` 必须在 `Fn` 内（TSL 要求有 stack）。
+- 透视模式：地形 `transparent + depthWrite=false + renderOrder=4+z`，体渲染 `renderOrder=30`；不透明地物（建筑/矿卡/钻孔）先写深度，透明地形仍能正确遮挡它们。
+- 矿卡贴地/碰撞：`TileLayer.sampleSurfaceHeight(x, z)` 沿当前渲染集找到覆盖该点的实际渲染瓦片，按与 GPU 完全相同的网格分段 + 三角剖分（对角线 b–c）取高度；矿卡每帧在六个车轮接地点采样后做最小二乘平面拟合 `y = a + b·前向 + c·右向`（俯仰 `-atan b`、侧倾 `atan c`），高度/姿态做 45 ms 低通（等效悬挂），上坡减速下坡略快。路线只定义 XZ，高度完全由地表决定。
+- 无头验证环境：SwiftShader 下没有 WebGPU 适配器（走 WebGL2 回退、帧率低）；加 `--enable-gpu --ignore-gpu-blocklist` 可让无头 Chromium 用上本机真实 GPU 与 WebGPU（`zoom-check.mjs` 即如此，160 fps）。真实浏览器（Chrome/Edge 113+）下自动使用 WebGPU。
+- 移动端：`device.ts` 用 `(pointer: coarse)` / `(max-width: 900px)` 判断低性能档与移动布局；`loader.setImageConcurrency()` 与 `TileLayerOptions{splitPx,maxJobs,maxNodes}` 可在运行时降档；`scripts/mobile-shot.mjs` 用 Playwright 设备模拟 + CDP `Input.dispatchTouchEvent` 验证单指旋转与双指捏合。
+
+## 待做
+
+- WebGPU compute 通视分析 / 监测布点（WebGL2 走 CPU 兜底）
+- 点击钻孔查看柱状图与品位曲线
+- 更精细的采场道路与建筑模型
+
+## 许可
+
+代码以 [MIT License](LICENSE) 开源。地图影像（天地图）、高程（AWS Open Data Terrain Tiles）与 Three.js 等第三方资源遵循各自许可；本仓库不包含任何瓦片数据与真实矿山资料。

@@ -1,0 +1,109 @@
+:root {
+  --bg: #0a1017;
+  --panel: rgba(12, 20, 29, 0.84);
+  --panel-2: rgba(20, 32, 45, 0.72);
+  --line: rgba(126, 180, 220, 0.16);
+  --line-strong: rgba(126, 180, 220, 0.3);
+  --text: #e8eef4;
+  --text-2: #9fb2c4;
+  --text-3: #6d8296;
+  --accent: #ff9a3c;
+  --accent-soft: rgba(255, 154, 60, 0.14);
+  --cyan: #5fd3ff;
+  --ok: #3ecf7a;
+  --warn: #f5b041;
+  --danger: #ff5b5b;
+  --danger-soft: rgba(255, 91, 91, 0.14);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+.app {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  /* 移动端浏览器地址栏伸缩时用动态视口高度，避免底部被裁 */
+  height: 100dvh;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.viewport {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+}
+
+.viewport canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+  touch-action: none;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+
+.num {
+  font-family: 'Bahnschrift', 'DIN Alternate', 'Segoe UI', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 13, 19, 0.86);
+  color: var(--text-2);
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  z-index: 50;
+}
+
+button {
+  font-family: inherit;
+  color: inherit;
+  cursor: pointer;
+  border: none;
+  background: none;
+  padding: 0;
+  touch-action: manipulation;
+}
+
+@media (max-width: 900px) {
+  .loading {
+    font-size: 13px;
+    padding: 0 16px;
+    text-align: center;
+  }
+}
