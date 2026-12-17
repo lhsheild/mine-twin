@@ -165,6 +165,9 @@ export class TileLayer {
   private maxJobs = MAX_JOBS;
   private maxNodes = MAX_NODES;
   private demFailed = 0;
+  /** 渲染集（实际绘制的地表瓦片集合）变化计数：贴地网格（路面/路肩/警示桩）据此重新贴合当前渲染地表 */
+  surfaceRev = 0;
+  private surfaceHash = 0;
 
   constructor(
     private scene: THREE.Scene,
@@ -404,6 +407,17 @@ export class TileLayer {
     }
     this.shownSet.clear();
     for (const n of this.renderSet) this.shownSet.add(n);
+
+    // 渲染集签名：瓦片集合变化（LOD 切换 / 淡入完成 / 淘汰）时递增，供贴地网格重新取样渲染地表
+    let sh = 0;
+    for (const n of this.renderSet) {
+      if (!n.mesh) continue;
+      sh = (Math.imul(sh, 31) + (((n.x * 73856093) ^ (n.y * 19349663) ^ (n.z * 83492791)) | 0)) | 0;
+    }
+    if (sh !== this.surfaceHash) {
+      this.surfaceHash = sh;
+      this.surfaceRev++;
+    }
 
     // 3) 请求队列：丢弃已不在视野内的陈旧请求，再按优先级（根 > 祖先 > 叶子）调度
     if (this.queue.length) {
@@ -758,7 +772,9 @@ export class TileLayer {
   private vertexHeight(node: TileNode, i: number, j: number): number {
     const seg = node.seg || 1;
     const lon = node.lonW + (i / seg) * (node.lonE - node.lonW);
-    const lat = tileFToLonLat(node.x + 0.5, node.y + j / seg, node.z).lat;
+    // buildTile 把纬度先写进 Float32Array 再使用；这里必须同样降精度，
+    // 否则在采场台阶陡坎（12 m 高差、路面过渡带）处会因浮点舍入翻转台阶序号，复现高度偏差可达 9 m
+    const lat = Math.fround(tileFToLonLat(node.x + 0.5, node.y + j / seg, node.z).lat);
     let h = 0;
     if (node.grid && node.tz > 0) {
       const tf = lonLatToTileF(lon, lat, node.tz);

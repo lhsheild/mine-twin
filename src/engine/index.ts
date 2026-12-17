@@ -5,7 +5,9 @@ import { SITE, ANCHOR, DETAIL_DIST } from './config';
 import { buildTerrain, sampleHeight, siteRefsFor, type TerrainData } from './terrain/heightfield';
 import { createEnvironment } from './scene/sky';
 import { createFacilities } from './scene/facilities';
+import { createRoads } from './scene/roads';
 import { createTrucks } from './scene/trucks';
+import { ROAD_LIFT, getRoadLine, queryRoad } from './terrain/haulRoute';
 import { createBoreholes } from './geology/boreholes';
 import { buildGradeField, oreBoundsFor } from './geology/gradeField';
 import { createOreVolume } from './geology/volume';
@@ -144,8 +146,17 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
 
   detailRoot.add(createFacilities(terrain));
 
-  // 矿车贴地：高度取自「当前实际渲染的瓦片网格」（与 GPU 三角剖分一致），瓦片未就绪时退回场地高程场
-  const trucks = createTrucks(terrain, 20, (x, z) => layer.sampleSurfaceHeight(x, z) ?? sampleHeight(terrain, x, z));
+  // 运输道路：路面面片（14 m 双车道硬化路面 + 路肩）+ 临空侧安全挡墙 + 示警桩；
+  // 按当前渲染瓦片地表采样贴合（粗 LOD 渲染集变化后去抖重采样）
+  const roads = createRoads(refs, {
+    sample: (x, z) => layer.sampleSurfaceHeight(x, z),
+    revision: () => layer.surfaceRev,
+  });
+  detailRoot.add(roads.group);
+
+  // 矿车贴地：高度取自「当前实际渲染的瓦片网格」（与 GPU 三角剖分一致），
+  // 再加上路面面片的抬升量（车轮落在路面上而不是平台地形上）；瓦片未就绪时退回场地高程场
+  const trucks = createTrucks(terrain, 20, (x, z) => (layer.sampleSurfaceHeight(x, z) ?? sampleHeight(terrain, x, z)) + ROAD_LIFT);
   detailRoot.add(trucks.mesh);
 
   const bounds = oreBoundsFor(terrain);
@@ -537,6 +548,7 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
 
     // 近景细节 / 远景标记 / 天穹 / 雾与深空背景
     detailRoot.visible = d < DETAIL_DIST;
+    roads.update(d);
     if (!detailRoot.visible && store.selectedBorehole) selectBorehole(-1);
     const ms = clamp01((d - 1.2e6) / 8e6);
     marker.setVisible(ms > 0.01);
@@ -611,6 +623,11 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
     sim,
     marker,
     terrain,
+    refs,
+    roads,
+    roadLift: ROAD_LIFT,
+    queryRoad: (x: number, z: number) => queryRoad(x, z, refs),
+    roadLine: () => getRoadLine(refs),
     focusView,
     selectBorehole,
     tileStats: (): TileLayerStats => layer.stats(),

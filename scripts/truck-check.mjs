@@ -35,7 +35,8 @@ const measure = () => page.evaluate(() => {
       v.set(wx, wy, wz).applyMatrix4(mat);
       const surf = m.surfaceHeight(v.x, v.z);
       if (surf == null) continue;
-      const gap = v.y - surf; // 正 = 悬空，负 = 陷入
+      // 车轮落在路面面片上：面片相对道路平台抬高 m.roadLift（未暴露时按 0）
+      const gap = v.y - (surf + (m.roadLift ?? 0)); // 正 = 悬空，负 = 陷入
       maxGap = Math.max(maxGap, Math.abs(gap));
       sumAbs += Math.abs(gap);
       n++;

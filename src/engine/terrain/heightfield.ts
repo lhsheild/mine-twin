@@ -2,7 +2,7 @@ import { SITE } from '../config';
 import { fbm2, smoothstep, mix, clamp } from '../util/noise';
 import { localToLonLat } from '../geo/mercator';
 import type { DemSampler } from '../geo/dem';
-import { applySynthetic, type SiteRefs } from './siteFeatures';
+import { applySynthetic, applySyntheticBase, type SiteRefs } from './siteFeatures';
 
 export interface TerrainData {
   size: number;
@@ -50,12 +50,16 @@ export function siteRefsFor(dem: DemSampler | null): SiteRefs {
     return dem.heightAt(ll.lon, ll.lat);
   };
   const pitTop = base(0, 0);
-  return {
+  const refs: SiteRefs = {
     pitTop,
     pitFloor: pitTop - pit.benches * pit.benchH,
     waterLevel: base(pond.x, pond.z) - pond.drop,
     plantBase: base(plant.x, plant.z) + 2,
+    groundAt: () => 0,
   };
+  // 道路纵断面设计用的「无道路」地面高程（自然地形 + 选厂整平 + 采场台阶 + 排土场 + 尾矿库）
+  refs.groundAt = (x: number, z: number) => applySyntheticBase(x, z, base(x, z), refs);
+  return refs;
 }
 
 /**

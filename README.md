@@ -31,7 +31,9 @@
   - 顶部「地球 / 全景 / 采场 / 选厂 / 尾矿库」按钮用球面方向插值 + 对数距离插值的平滑飞行（`startFlight / stepFlight`），用户一拖动/滚轮即中断。
 - **真实地形与影像**：站点位于广西平果市附近（107.62°E, 23.36°N），锚点取 z=15 中心瓦片 `(26179,14196)` 的中心；锚点处 +X 东、+Y 天顶、-Z 北，地形瓦片顶点 = `lonLatToDir(lon,lat) * (R + h) + (0,-R,0)`。真实喀斯特山地直接进网格；z≥14 且落在场地范围内的瓦片顶点叠加合成采场（10 级台阶）/排土场/尾矿库/选厂整平与色调。
 - **地球视图**：顶部「地球」按钮飞到全球视图——所有内容本来就在球上，飞行只是把相机拉到 24000 km；球体完整无缺口，光点 + 光柱 + 脉冲环标记随距离缩放；底图即同一套 z=2 根瓦片（天地图全球影像）。
-- **实景模式**：真实影像地形上叠加合成采场（10 级台阶 + 盘山运输道路开挖）、排土场、尾矿库、选矿厂；20 辆矿卡沿运输路线实时运行（六轮采样渲染地表做最小二乘平面拟合，贴地 + 俯仰/侧倾 + 悬挂平滑 + 坡度重力调制）；9 个监测点（边坡 GNSS / 水位 / 粉尘 / 噪声）。
+- **实景模式**：真实影像地形上叠加合成采场（10 级台阶）、排土场、尾矿库、选矿厂；20 辆矿卡沿运输路线实时运行（六轮采样渲染地表做最小二乘平面拟合，贴地 + 俯仰/侧倾 + 悬挂平滑 + 坡度重力调制）；9 个监测点（边坡 GNSS / 水位 / 粉尘 / 噪声）。
+  - **采场运输道路系统**（`terrain/haulRoute.ts` + `scene/roads.ts`）：一条 4.7 km 闭环运输路线（坑底螺旋上行 → 东帮运输道 → 选厂环线 → 北侧回程 → 西帮螺旋下行）。地形在路线两侧 15 m 内整平为设计路面高程、26 m 内过渡回台阶/自然地形（远景 `siteTintAt` 提亮路网）；近景叠一条 14 m 宽双车道硬化路面条带（Canvas 贴图：路拱、轮迹带、白色边线、黄色虚线、路肩碎石），下坡侧自动生成梯形土石安全挡墙（每 ~32 m 一根白柱红帽示警桩）。路面 / 挡墙 / 示警桩的每个顶点都按**当前实际渲染的瓦片网格**（`TileLayer.sampleSurfaceHeight`）采样贴合，瓦片 LOD 切换后去抖（140 ms）自动重采样，粗 LOD 下也不会被地形穿插或悬空；矿卡再叠加 `ROAD_LIFT = 0.5 m` 落在路面上。
+  - **精细化选厂建筑群**（`scene/facilities.ts`）：全部静态构件按材质桶（混凝土 / 金属 / 玻璃）合并 + 顶点色，整座选厂仅 3 个 draw call。包含：双跨阶梯主厂房（磨矿高跨 + 浮选低跨，带形窗、设备大门、屋面通风器与采光带、室外钢梯塔、外挂管廊）、粗碎站（受矿仓 + 粗矿堆 + 布袋除尘器 + 红白烟囱）、皮带输送廊道（钢桁架 + 门式支腿 + 转运塔）、两座敞开式浓密池（池壁 + 矿浆液面 + 中心柱 + 耙架桥 + 周边栏杆走道 + 斜梯）、成品库（卷帘门 + 装卸月台 + 雨棚）、办公生活区（3 层办公楼、坡屋顶综合楼、维修车库、停车场与轿车）、110 kV 变电站（两台主变、门型构架与母线、控制室、围墙）、水塔、机修车间、堆场、管廊、路灯/高杆灯与低多边形绿化。
 - **钻孔交互**：点击/轻触场景中的钻孔（屏幕空间 18 px 容差拾取）弹出详情卡片——孔口标高、孔深、矿层厚度、平均品位 Al₂O₃，4 层地层柱状图 + 沿孔深品位曲线，带「定位该孔」飞行定位与选中高亮环；点空白处/关闭按钮取消选中。
 - **通视分析 · 监测布点（WebGPU compute，WebGL2 走 CPU 兜底）**：点「通视分析」后在地表选观察点，用 TSL compute shader 对 257×257 分析网格逐格做视线步进（每格一个 invocation，WebGPU 实测约 9–20 ms），地表叠加可视域覆盖层（绿=可视 / 红=遮挡）；再点地表检查目标点是否通视（绿/红射线 + 距离）。「自动布点」对采场边缘 24 个候选观测站逐一计算通视（GPU compute），选可通视边坡最多的一处作观测站，再在与其通视的边坡格子里贪心选出 6 个监测点（有效监测半径 150 m、最小间距 100 m），输出观测站通视率与边坡监测覆盖率（实测 6 点覆盖 95%、观测站通视 98.8%、GPU 约 110 ms / CPU 约 330 ms）；场景中显示紫色「站」标记 + 青色编号监测点。
 - **透视模式**：地表半透明，地下矿体按 Al₂O₃ 品位体渲染（TSL 光线步进，72 步前向合成），支持东西向任意剖切面。
@@ -93,8 +95,8 @@ src/
     geo/mercator.ts        # Web Mercator 瓦片数学、锚点、lonLatToDir / lonLatToLocal / tileBounds、天地图 URL
     geo/loader.ts          # 瓦片图片加载（重试 + 20 s 超时）+ 全局并发池（桌面 28 / 移动 12）
     geo/dem.ts             # Terrarium 高程：/dem-batch 批量请求合并 + 缓存（LRU 160）+ prefetchTerrain + 双线性采样 + loadDem
-    terrain/siteFeatures.ts # 合成工程：采场 10 级台阶 / 排土场 / 尾矿库 / 选厂整平 / 运输道路开挖 + 顶点色调（applySynthetic / siteTintAt）
-    terrain/haulRoute.ts   # 矿卡运输路线 TRUCK_ROUTE + 采场内盘山道路走廊（路面高程取光滑锥面，queryRoad/roadWeight）
+    terrain/siteFeatures.ts # 合成工程：采场 10 级台阶 / 排土场 / 尾矿库 / 选厂整平 / 运输道路整平带 + 顶点色调（applySynthetic / siteTintAt）
+    terrain/haulRoute.ts   # 运输路线 TRUCK_ROUTE + 闭环路线采样线（RoadLine）：采场内锥面坡道 / 采场外平滑纵断面 + 多段衔接、queryRoad / roadWeight
     terrain/heightfield.ts # siteRefsFor(dem) 计算合成基准 + buildTerrain / sampleHeight（场地高程场，供钻孔/监测落位）
     geology/gradeField.ts  # 合成矿体透镜体 → 96×64×96 3D 纹理（品位/矿层掩码）
     geology/volume.ts      # TSL 光线步进体渲染 + 剖切面
@@ -103,7 +105,8 @@ src/
     scene/tileLayer.ts     # 球面四叉树瓦片金字塔：分裂/剔除/调度/合成纹理与网格/淡入/祖先兜底/LRU
     scene/siteMarker.ts    # 地球视图站点标记（光点 + 光柱 + 脉冲环，随距离缩放）
     scene/sky.ts           # 渐变天穹、雾、半球光、平行光阴影
-    scene/facilities.ts    # 选厂/办公区/尾矿库水面
+    scene/facilities.ts    # 精细化选厂建筑群（PlantBuilder 顶点色合并：主厂房/粗碎站/廊道/浓密池/成品库/办公区/变电站/水塔/机修/堆场/路灯/绿化）+ 尾矿库水面
+    scene/roads.ts         # 运输道路近景：路面条带贴图面片 + 临空侧安全挡墙 + 示警桩，按渲染地表采样贴合（随 surfaceRev 去抖重采样）
     scene/trucks.ts        # InstancedMesh 矿卡：2D 路线取点 + 六轮地表采样最小二乘平面拟合（贴地/俯仰/侧倾/悬挂/坡度限速）
     scene/monitoring.ts    # 监测点可视化 + 撤离路线
     sim/simulator.ts       # 实时数据模拟器（传感器/事件/告警）
@@ -141,7 +144,7 @@ layer.update(camera, container.clientHeight, dt, time);
 - 换站点：改 `mercator.ts` 的锚点 `ANCHOR` 即可，瓦片、影像、高程全部自动跟随，不绑定广西。
 - 换影像 / 高程源：改 `tdtUrl()` 与 `dem.ts` 的取数地址（`demLevelFor()` 决定各层级共享哪一级 DEM）。
 - 不要矿山合成工程：`siteFeatures.ts` 的 `applySynthetic` 只作用于 z≥14 且靠近场地的瓦片，去掉后就是纯影像 + DEM 地形。
-- 算法细节与踩坑记录见 [docs/00-concept.md](docs/00-concept.md)（含 30 条踩坑：父节点回退渲染巨块、地平线角剔除、根瓦片常驻与 LRU、DEM 批量代理、矿车贴地等）。
+- 算法细节与踩坑记录见 [docs/00-concept.md](docs/00-concept.md)（含 36 条踩坑：父节点回退渲染巨块、地平线角剔除、根瓦片常驻与 LRU、DEM 批量代理、矿车贴地、道路贴合与锚点 ENU 基等）。
 
 ## 技术要点
 
@@ -154,12 +157,13 @@ layer.update(camera, container.clientHeight, dt, time);
 - 通视分析 / 监测布点（`analysis/viewshed.ts`）：分析网格 257×257（≈22 m 格距，覆盖整个场地），高度存 `instancedArray` 存储缓冲；TSL compute kernel `Fn(() => {...})().compute(N*N)` 每个格子一个 invocation——从观察点（眼高 2 m）到目标格做视线步进（步长 0.8 格），步进点用双线性采样地形高程与视线高度比较（容差 0.6 m），被挡即 `Break()` 写 0；结果用 `renderer.computeAsync()` 计算、`renderer.getArrayBufferAsync()` 读回，与 CPU 兜底（同一套采样逻辑）逐格结果一致（实测 5381 vs 5385 格，差异仅边界舍入）。WebGL2 后端自动走 CPU 路径（`setForceCPU` 可强制）；布点用同一 kernel 跑 24 个候选观测站，贪心最大覆盖选监测点。可视域覆盖层为 257×257 顶点网格 + `DataTexture`（RGBA，绿=可视/红=遮挡），`renderOrder=26` 叠在瓦片之上。
 - 钻孔拾取：钻孔柱只有 3 m 宽，远景精确射线拾取几乎点不中，改为**屏幕空间拾取**——把 42 个孔口投影到屏幕，点击/轻触落在 18 px（随屏宽 14–26 px）内选最近钻孔；`pointerdown/up` 位移 ≤ 6 px 且 ≤ 500 ms 才算点击（不干扰 OrbitControls 拖动）。详情数据（地层厚度/品位剖面）在 `boreholes.ts` 用独立随机种子生成，不改变原柱状布局。
 - 矿卡贴地/碰撞：`TileLayer.sampleSurfaceHeight(x, z)` 沿当前渲染集找到覆盖该点的实际渲染瓦片，按与 GPU 完全相同的网格分段 + 三角剖分（对角线 b–c）取高度；矿卡每帧在六个车轮接地点采样后做最小二乘平面拟合 `y = a + b·前向 + c·右向`（俯仰 `-atan b`、侧倾 `atan c`），高度/姿态做 45 ms 低通（等效悬挂），上坡减速下坡略快。路线只定义 XZ，高度完全由地表决定。
+- 道路贴合：`scene/roads.ts` 的路面条带（1800 行 × 7 站）、挡墙、示警桩都以 `sampleSurfaceHeight` 为唯一高程来源（`road.hs` 仅作瓦片未就绪兜底），`TileLayer.surfaceRev`（渲染集签名变化计数）驱动 140 ms 去抖重采样，因此 LOD 切换、淡入、淘汰后路面仍逐顶点贴合渲染地表。
+- 锚点 ENU 基：`lonLatToDir` 显式用锚点的东 / 天顶 / 北三个基向量投影（`world = east·x + up·y − north·z`），**不能**用「把锚点向量最小旋转到 +Y」——后者会引入随锚点经度变化的额外偏航（本项目锚点约 162°），使球面瓦片地形相对本地坐标整体错位；`M_PER_DEG_LAT` 取球面大圆值 `R·π/180`，与瓦片切向尺度严格一致（避免场地边缘 1.5 m 错位）。
 - 无头验证环境：SwiftShader 下没有 WebGPU 适配器（走 WebGL2 回退、帧率低）；加 `--enable-gpu --ignore-gpu-blocklist` 可让无头 Chromium 用上本机真实 GPU 与 WebGPU（`zoom-check.mjs` 即如此，160 fps）。真实浏览器（Chrome/Edge 113+）下自动使用 WebGPU。
 - 移动端：`device.ts` 用 `(pointer: coarse)` / `(max-width: 900px)` 判断低性能档与移动布局；`loader.setImageConcurrency()` 与 `TileLayerOptions{splitPx,maxJobs,maxNodes}` 可在运行时降档；`scripts/mobile-shot.mjs` 用 Playwright 设备模拟 + CDP `Input.dispatchTouchEvent` 验证单指旋转与双指捏合。
 
 ## 待做
 
-- 更精细的采场道路与建筑模型
 - 通视分析支持多观察点叠加 / 导出可视域栅格
 
 ## 许可

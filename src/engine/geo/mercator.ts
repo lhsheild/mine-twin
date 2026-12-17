@@ -33,8 +33,10 @@ export function metersPerTile(z: number, lat: number) {
 const anchorTile = lonLatToTileF(107.619, 23.357, 15);
 export const ANCHOR = tileFToLonLat(Math.floor(anchorTile.x) + 0.5, Math.floor(anchorTile.y) + 0.5, 15);
 
-const M_PER_DEG_LAT = 110540;
-const mPerDegLon = () => 111320 * Math.cos((ANCHOR.lat * Math.PI) / 180);
+// 每度对应的米数取球面大圆值 R·π/180（与球面瓦片网格 lonLatToDir 的切向尺度严格一致），
+// 避免线性本地坐标与球面网格之间出现 0.1% 量级的错位（场地边缘可达 1.5 m）
+const M_PER_DEG_LAT = (R_EARTH * Math.PI) / 180;
+const mPerDegLon = () => M_PER_DEG_LAT * Math.cos((ANCHOR.lat * Math.PI) / 180);
 
 export function localToLonLat(x: number, z: number) {
   return { lon: ANCHOR.lon + x / mPerDegLon(), lat: ANCHOR.lat - z / M_PER_DEG_LAT };
@@ -127,36 +129,32 @@ export function tdtUrl(layer: 'img_w' | 'cia_w', x: number, y: number, z: number
 // 锚点处：+X 东、+Y 天顶、-Z 北（与场地 ENU 一致）。
 // ---------------------------------------------------------------------------
 
-const _p0 = (() => {
-  const lon = (ANCHOR.lon * Math.PI) / 180;
-  const lat = (ANCHOR.lat * Math.PI) / 180;
-  return { x: Math.cos(lat) * Math.cos(lon), y: Math.sin(lat), z: -Math.cos(lat) * Math.sin(lon) };
+// 锚点处的正交基（东 / 天顶 / 北）。注意：不能用「把锚点向量最小旋转到 +Y」——
+// 绕 p0×up 轴旋转会带来随锚点经度变化的额外偏航（本项目锚点处约 162°），
+// 使整张球面瓦片地形相对本地 ENU 坐标（场地合成地形 / 建筑 / 道路）整体错位。
+// 这里显式构造锚点 ENU 基：世界方向 = 东·+X、天顶·+Y、北·−Z。
+const _basis = (() => {
+  const lo = (ANCHOR.lon * Math.PI) / 180;
+  const la = (ANCHOR.lat * Math.PI) / 180;
+  return {
+    up: { x: Math.cos(la) * Math.cos(lo), y: Math.sin(la), z: -Math.cos(la) * Math.sin(lo) },
+    east: { x: -Math.sin(lo), y: 0, z: -Math.cos(lo) },
+    north: { x: -Math.sin(la) * Math.cos(lo), y: Math.cos(la), z: Math.sin(la) * Math.sin(lo) },
+  };
 })();
-// 旋转轴 k = normalize(p0 × up)，cosθ = p0·up，把 p0 转到 +Y
-const _k = (() => {
-  const kx = -_p0.z;
-  const kz = _p0.x;
-  const len = Math.hypot(kx, kz) || 1;
-  return { x: kx / len, y: 0, z: kz / len };
-})();
-const _cos = _p0.y;
-const _sin = Math.sqrt(Math.max(0, 1 - _cos * _cos));
 
-/** 经纬度 → 世界系单位方向向量（锚点为 +Y） */
+/** 经纬度 → 世界系单位方向向量（锚点为 +Y，+X 东，−Z 北；与 lonLatToLocal 线性尺度一致） */
 export function lonLatToDir(lon: number, lat: number): { x: number; y: number; z: number } {
   const lo = (lon * Math.PI) / 180;
   const la = (lat * Math.PI) / 180;
   const vx = Math.cos(la) * Math.cos(lo);
   const vy = Math.sin(la);
   const vz = -Math.cos(la) * Math.sin(lo);
-  // Rodrigues：v' = v cosθ + (k×v) sinθ + k (k·v)(1-cosθ)
-  const kxv = { x: _k.y * vz - _k.z * vy, y: _k.z * vx - _k.x * vz, z: _k.x * vy - _k.y * vx };
-  const kdv = _k.x * vx + _k.y * vy + _k.z * vz;
-  const c1 = 1 - _cos;
+  const { up, east, north } = _basis;
   return {
-    x: vx * _cos + kxv.x * _sin + _k.x * kdv * c1,
-    y: vy * _cos + kxv.y * _sin + _k.y * kdv * c1,
-    z: vz * _cos + kxv.z * _sin + _k.z * kdv * c1,
+    x: vx * east.x + vy * east.y + vz * east.z,
+    y: vx * up.x + vy * up.y + vz * up.z,
+    z: -(vx * north.x + vy * north.y + vz * north.z),
   };
 }
 

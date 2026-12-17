@@ -90,6 +90,10 @@
 
 33. **WebGPU compute 通视分析 / 监测布点**（`analysis/viewshed.ts`）：① 分析网格 257×257（22 m），高度用 `instancedArray(new Float32Array(...), 'float')` 存存储缓冲，结果缓冲同尺寸；kernel 用 `Fn(() => {...})().compute(N*N)`，`instanceIndex` → 格坐标 `ix = id.mod(n) / iz = id.div(n)`（注意 `int(instanceIndex)` 先转 int），`Loop(steps, ({ i }) => {...})` 的动态步数由 `int(dist.div(stepLen).ceil().add(1.0))` 给出（TSL 的 Loop 接受 int 节点作为上界），被遮挡时 `Break()`；循环里对高度缓冲做双线性采样用 `heights.element(idx)`（`.element()` 接受 int 节点）。② 读回：`await renderer.computeAsync(kernel)` → `await renderer.getArrayBufferAsync(resultBuf.value)` → `new Float32Array(ab.slice(0))`；WebGPU 实测单次 9–20 ms，CPU 兜底（JS 同一套步进逻辑）约 20 ms，逐格结果一致（5381 vs 5385）。③ 布点方案：从工程语义出发做成「全站仪观测站 + 通视监测点」——先对采场边缘 24 个候选站逐一算可视域（24 × compute，GPU ≈ 110 ms / CPU ≈ 330 ms），选可通视边坡格子最多的一处作观测站（实测通视 98.8%），再在「与观测站通视的边坡格子」中贪心选 6 个监测点（单点有效监测半径 150 m、最小间距 100 m，覆盖 95%）；早先只用 24 个边缘候选点做「坑口看采场」贪心时，光滑碗状采场 2 个点就能 100% 覆盖，没有区分度，所以改成观测站 + 半径约束。④ 覆盖层：257×257 顶点网格（高度取分析网格 + 1.5 m）+ `DataTexture` RGBA（绿 52,212,122,α96；红 226,74,62,α20），`SRGBColorSpace`、`flipY=false`、`renderOrder=26`；因为瓦片材质是 `depthWrite=false` 的透明体，覆盖层只需叠在瓦片之后即可，不受地形起伏 z-fighting 影响。⑤ 交互：通视模式下点击地表用 `TileLayer.pickTerrain(raycaster)` 拾取当前渲染瓦片网格（先包围球过滤再 `intersectObject`）；第一次点击设观察点并算可视域，之后点击设目标点算点到点通视（细网格 6 m 步进 + 0.6 m 容差）。
 
+34. **更精细的采场道路**（`terrain/haulRoute.ts` + `scene/roads.ts`）：① **路线纵断面**——闭环路线采样 N=1800（弧长间距 ≈2.6 m），采场内路面高程取光滑锥面 `pitFloor + (pitTop−pitFloor)·rf`（沿螺旋连续下坡，不在 12 m 台阶之间跳变）；采场外取无道路地面 `groundAt` 沿路线 ±85 m 三角加权平滑，再对**每一段**连续采场外路段与采场边缘做 180 m 平滑衔接（北侧回程贴着采场北帮椭圆边界多次进出，只处理第一段会让其余段与坑内高程突变，出现 135% 的假坡度）；② **整平带**——`applySynthetic` 把路线 15 m 半宽内整平为设计高程、26 m 内 `roadWeight` 过渡回台阶/自然地形，`siteTintAt` 同步提亮远景路网；③ **路面面片**——`buildRibbon` 沿中心线铺 7 站横断面（路肩外缘 −0.6 m 埋入地表、路拱 0.5 m），Canvas 贴图带轮迹/标线/路肩碎石，`polygonOffset` 避免与地形 z-fighting；④ **安全设施**——`findBermRuns` 在平台外缘 ±14 m 比较 `groundAt` 高差 + 窗口 ±10 多数投票判定下坡侧，生成梯形挡墙（两端 5 采样渐收）与每 ~32 m 的 InstancedMesh 示警桩。
+35. **路面「悬空 / 被地形穿插」的两层根因**：① **贴合**——路面面片原本按解析平面（`road.hs` + 固定横断面）生成，而粗 LOD 渲染瓦片是按粗网格三角剖分的面，道路边缘与解析面可差 2.9 m，于是出现锯齿边缘与局部「悬空补丁」。改为每个顶点（路面 1800×7 + 挡墙 + 桩）都按 `TileLayer.sampleSurfaceHeight(x,z)` 采样**当前实际渲染瓦片网格** + 横断面抬升量生成，`TileLayer` 新增 `surfaceRev`（渲染集签名变化计数），`roads.update()` 检测到变化后去抖 140 ms 整体重采样（含重算法线/包围球），矿卡再叠加 `ROAD_LIFT = 0.5` 落在路面上；② **浮点精度**——`vertexHeight` 复现网格顶点时纬度直接用 float64，而 `buildTile` 把纬度先存进 `Float32Array` 再用；在采场台阶陡坎/道路过渡带，约 1e-7 的纬度差会翻转台阶序号（`floor(t·10)`），复现高度与真实网格相差可达 9.4 m，导致按采样值抬起的路面反而被埋。统一用 `Math.fround` 后复现误差降到 1 cm 量级。
+36. **球面瓦片地形相对本地坐标整体错位（162° 偏航）**：`lonLatToDir` 原本用「把锚点方向 `p0` 最小旋转到 +Y」的 Rodrigues 公式。它确实把锚点放到了球顶，但绕 `p0×up` 轴的旋转会带来随锚点经度变化的额外偏航——本项目锚点（107.62°E）处约 162°，于是**整张球面瓦片地形被绕 Y 轴旋转了 162°** 才落到世界里，而建筑/道路/钻孔/合成采场都是用本地 ENU 坐标（X 东、−Z 北）直接摆放的：肉眼远看似乎「都在场地上」，实则瓦片上的 DEM 与合成地形在本地坐标里对不上（路面采样点处网格高度差 5–10 m、建筑底部悬空/埋入）。修复：显式构造锚点 ENU 基（东 / 天顶 / 北），`lonLatToDir` 直接投影 `x = v·east, y = v·up, z = −v·north`；同时把 `M_PER_DEG_LAT` 从 `110540` 改为球面大圆值 `R·π/180`（与瓦片切向尺度严格一致，消除场地边缘约 1.5 m 的线性化误差）。验证：全场地 20+ 采样点「渲染网格射线高度」与 `sampleSurfaceHeight` 一致到厘米级。教训：单球面 + 线性本地 ENU 坐标混用时，必须先断言「本地坐标点 ↔ 瓦片顶点世界坐标」的往返一致性，再谈贴地。
+
 ## 5. 运行方式
 
 ```bash
@@ -112,8 +116,8 @@ node scripts/zoom-check.mjs # 真 GPU 连续快速缩放空洞检查（screensho
 
 ## 7. 下一步（待做）
 
-- M3：WebGPU compute 通视分析/监测布点（WebGL2 后端走 CPU 版）。
-- 视觉：更精细的采场道路、建筑贴图、矿卡装载状态；天空/雾再调。
-- 交互：点击钻孔弹出柱状图与品位曲线；点击监测点定位。
+- 通视分析：支持多观察点叠加 / 导出可视域栅格。
+- 视觉：矿卡装载状态与排队、天空/雾再调；建筑贴图细节。
+- 交互：点击监测点定位。
 - 数据：把合成数据生成器抽成独立脚本，输出可复现的 JSON/二进制，方便替换为真实数据。
 - 真实数据接入点：`scene/tileLayer.ts`（换影像/高程源或换 Cesium 风格椭球瓦片方案）、`terrain/siteFeatures.ts`（换真实采场设计面）、`geology/gradeField.ts`（换钻孔插值）、`scene/trucks.ts`（换 GPS 轨迹）、`sim/simulator.ts`（换 WebSocket）。
