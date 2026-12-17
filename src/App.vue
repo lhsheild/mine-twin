@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { createMineEngine, type MineEngine } from './engine';
-import { store } from './store';
+import { setBackendPref } from './engine/backend';
+import { engineApi, store } from './store';
 import { MOBILE_QUERY } from './device';
 import TopBar from './components/TopBar.vue';
 import LeftPanel from './components/LeftPanel.vue';
@@ -28,20 +29,76 @@ function toggleMode() {
   store.mode = store.mode === 'xray' ? 'solid' : 'xray';
 }
 
-onMounted(async () => {
-  mq = window.matchMedia(MOBILE_QUERY);
-  syncMobile();
-  mq.addEventListener('change', syncMobile);
+/** 重建引擎前清掉依赖旧引擎的瞬时状态（分析结果 / 选中项 / 告警） */
+function resetTransientState() {
+  store.fps = 0;
+  store.view = 'site';
+  store.selectedBorehole = null;
+  store.alarm = null;
+  store.events = [];
+  store.viewshed.active = false;
+  store.viewshed.picking = false;
+  store.viewshed.busy = false;
+  store.viewshed.observer = null;
+  store.viewshed.target = null;
+  store.viewshed.los = '';
+  store.viewshed.losDist = 0;
+  store.viewshed.coverage = 0;
+  store.viewshed.backend = '';
+  store.viewshed.hint = '点击「通视分析」后在地表选一个观察点';
+  store.placement.active = false;
+  store.placement.busy = false;
+  store.placement.station = null;
+  store.placement.stationCoverage = 0;
+  store.placement.points = [];
+  store.placement.coverage = 0;
+  store.placement.backend = '';
+  store.placement.hint = '自动选观测站与 6 个监测点：均与观测站通视并使边坡监测覆盖率最大';
+}
+
+async function mountEngine(label = '准备加载…') {
   if (!viewport.value) return;
+  error.value = null;
+  store.loading.active = true;
+  store.loading.pct = 0;
+  store.loading.text = label;
+  store.ready = false;
   try {
     engine = await createMineEngine(viewport.value);
   } catch (e: any) {
     console.error(e);
     error.value = e?.message ?? String(e);
+    store.loading.active = false;
   }
+}
+
+/** 手动切换渲染后端（WebGPU ↔ WebGL2）：写偏好 → 销毁旧引擎 → 原地重建，不刷新页面 */
+async function switchBackend(pref: 'webgpu' | 'webgl2') {
+  if (store.backendBusy) return;
+  if (pref === store.backendPref && store.backend !== '—') return;
+  store.backendBusy = true;
+  setBackendPref(pref);
+  try {
+    engine?.dispose();
+    engine = null;
+    if (viewport.value) viewport.value.innerHTML = '';
+    resetTransientState();
+    await mountEngine(pref === 'webgl2' ? '正在切换渲染后端（WebGL2）…' : '正在切换渲染后端（WebGPU）…');
+  } finally {
+    store.backendBusy = false;
+  }
+}
+
+onMounted(async () => {
+  mq = window.matchMedia(MOBILE_QUERY);
+  syncMobile();
+  mq.addEventListener('change', syncMobile);
+  engineApi.switchBackend = switchBackend;
+  await mountEngine();
 });
 
 onBeforeUnmount(() => {
+  engineApi.switchBackend = null;
   mq?.removeEventListener('change', syncMobile);
   engine?.dispose();
 });

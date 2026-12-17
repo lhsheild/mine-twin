@@ -39,7 +39,7 @@
 - **透视模式**：地表半透明，地下矿体按 Al₂O₃ 品位体渲染（TSL 光线步进，72 步前向合成），支持东西向任意剖切面。
 - **钻孔**：42 个合成钻孔，四段地层柱（覆盖层 / 黏土岩 / 铝土矿层 / 灰岩）。
 - **安全预警**：阈值状态机（正常/关注/超限），超限时场景红色脉冲 + 撤离路线动画 + 告警横幅 + 事件流；可点击「模拟边坡位移突增」触发演练。
-- **渲染后端**：优先 WebGPU（WGSL），浏览器不支持时自动回退 WebGL2（GLSL），顶栏实时显示当前后端。
+- **渲染后端**：优先 WebGPU（WGSL），浏览器不支持时自动回退 WebGL2（GLSL），顶栏实时显示当前后端。**可手动切换**：点击顶栏后端徽标（WebGPU ⇄ WebGL2）即可强制切换，或使用 URL 参数 `?backend=webgl2` / `?backend=webgpu`（偏好写入 localStorage）；切换时原地销毁并重建引擎（不刷新页面），WebGL2 后端下通视分析/监测布点自动走 CPU 兜底。
 - **移动浏览器兼容**：手机 / 平板触屏可用，桌面端布局不受影响：
   - 触屏手势：单指旋转、双指捏合缩放 + 平移（OrbitControls 触摸映射），画布 `touch-action: none`，禁用双击缩放与下拉刷新，`100dvh` 适配地址栏伸缩，`viewport-fit=cover` + `env(safe-area-inset-*)` 适配刘海屏；
   - 响应式 HUD（≤900px）：顶栏压成两行（品牌 + 后端/FPS，视图按钮独立一行可横向滑动），左右面板改为底部抽屉（底部工具条「控制 / 监测 / 透视·实景」切换，带遮罩与「完成」按钮），告警横幅贴顶自适应，图例隐藏，监测指标改两列网格；手机横屏（高度 ≤480px）顶栏再压成单行；
@@ -91,6 +91,7 @@ src/
   components/              # TopBar / LeftPanel / RightPanel / AlarmBanner / Legend / BoreholeCard
   engine/
     index.ts               # 渲染器、加载编排、场景装配、视图切换、主循环
+    backend.ts             # 渲染后端偏好（?backend=webgl2|webgpu + localStorage，forceWebGL 强制 WebGL2）
     config.ts              # 场地参数（本地 ENU 坐标：X 东 Y 上 Z 南，单位米）
     geo/mercator.ts        # Web Mercator 瓦片数学、锚点、lonLatToDir / lonLatToLocal / tileBounds、天地图 URL
     geo/loader.ts          # 瓦片图片加载（重试 + 20 s 超时）+ 全局并发池（桌面 28 / 移动 12）

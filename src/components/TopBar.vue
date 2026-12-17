@@ -25,6 +25,19 @@ const clock = computed(() => {
   const s = Math.floor(t % 60);
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 });
+
+/** 点击后端徽标切换渲染后端：WebGPU（优先，不可用时自动回退 WebGL2）↔ 强制 WebGL2 */
+const backendTitle = computed(() => {
+  if (store.backendBusy) return '正在切换渲染后端…';
+  const next = store.backendPref === 'webgl2' ? 'WebGPU（不可用时自动回退 WebGL2）' : 'WebGL2';
+  return `当前渲染后端：${store.backend}，点击切换到 ${next}`;
+});
+
+async function toggleBackend() {
+  if (store.backendBusy || !engineApi.switchBackend) return;
+  const target = store.backendPref === 'webgl2' ? 'webgpu' : 'webgl2';
+  await engineApi.switchBackend(target);
+}
 </script>
 
 <template>
@@ -52,9 +65,16 @@ const clock = computed(() => {
     </nav>
 
     <div class="meta">
-      <div class="chip" :class="store.backend === 'WebGPU' ? 'chip-ok' : 'chip-cyan'">
-        <span class="led"></span>{{ store.backend }}
-      </div>
+      <button
+        class="chip chip-btn"
+        :class="store.backend === 'WebGPU' ? 'chip-ok' : 'chip-cyan'"
+        :title="backendTitle"
+        :disabled="store.backendBusy"
+        @click="toggleBackend"
+      >
+        <span class="led"></span>{{ store.backendBusy ? '切换中…' : store.backend }}
+        <span class="chip-swap" aria-hidden="true">⇄</span>
+      </button>
       <div class="metric">
         <span class="k">FPS</span>
         <span class="v num">{{ store.fps || '—' }}</span>
@@ -171,6 +191,30 @@ const clock = computed(() => {
   font-weight: 600;
   letter-spacing: 0.04em;
   border: 1px solid transparent;
+}
+
+.chip-btn {
+  cursor: pointer;
+  font-family: inherit;
+  line-height: inherit;
+  transition: background 0.15s, border-color 0.15s, filter 0.15s;
+}
+
+@media (hover: hover) {
+  .chip-btn:hover:not(:disabled) {
+    filter: brightness(1.18);
+  }
+}
+
+.chip-btn:disabled {
+  cursor: progress;
+  opacity: 0.75;
+}
+
+.chip-swap {
+  font-size: 11px;
+  opacity: 0.7;
+  margin-left: 1px;
 }
 
 .chip-ok {

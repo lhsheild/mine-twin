@@ -21,6 +21,7 @@ import { setImageConcurrency } from './geo/loader';
 import { Simulator } from './sim/simulator';
 import { engineApi, store } from '../store';
 import { isLowPowerDevice } from '../device';
+import { getBackendPref } from './backend';
 
 export interface MineEngine {
   dispose(): void;
@@ -75,7 +76,14 @@ function fovForAspect(aspect: number): number {
 
 export async function createMineEngine(container: HTMLElement): Promise<MineEngine> {
   const lowPower = isLowPowerDevice();
-  const renderer = new THREE.WebGPURenderer({ antialias: true, powerPreference: 'high-performance' });
+  const pref = getBackendPref();
+  store.backendPref = pref;
+  // 手动指定 WebGL2 时用 forceWebGL 跳过 WebGPU 适配器探测；'webgpu' 偏好下不可用会自动回退 WebGL2
+  const renderer = new THREE.WebGPURenderer({
+    antialias: true,
+    powerPreference: 'high-performance',
+    forceWebGL: pref === 'webgl2',
+  });
   await renderer.init();
   // 移动端 / 触屏：像素比封顶 1.5、关闭实时阴影、降低瓦片并发与节点上限
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lowPower ? 1.5 : 1.75));
@@ -625,6 +633,7 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
     terrain,
     refs,
     roads,
+    backendPref: pref,
     roadLift: ROAD_LIFT,
     queryRoad: (x: number, z: number) => queryRoad(x, z, refs),
     roadLine: () => getRoadLine(refs),
@@ -650,6 +659,26 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
       renderer.setAnimationLoop(null);
       controls.dispose();
       layer.dispose();
+      // 释放场景内几何/材质/纹理（切换渲染后端会整体重建引擎，避免显存随切换次数累积）
+      const mats = new Set<THREE.Material>();
+      const texs = new Set<THREE.Texture>();
+      scene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        m.geometry?.dispose?.();
+        const list = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
+        for (const mat of list) {
+          if (mats.has(mat)) continue;
+          mats.add(mat);
+          for (const k of Object.keys(mat)) {
+            const v = (mat as unknown as Record<string, unknown>)[k] as THREE.Texture | null;
+            if (v && (v as THREE.Texture).isTexture && !texs.has(v)) {
+              texs.add(v);
+              v.dispose?.();
+            }
+          }
+          mat.dispose?.();
+        }
+      });
       renderer.dispose();
       renderer.domElement.remove();
     },

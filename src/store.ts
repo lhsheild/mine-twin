@@ -32,6 +32,10 @@ export interface AlarmView {
 export const store = reactive({
   ready: false,
   backend: '—',
+  /** 渲染后端偏好：'webgpu' = 优先 WebGPU（不可用时自动回退 WebGL2），'webgl2' = 强制 WebGL2 */
+  backendPref: 'webgpu' as 'webgpu' | 'webgl2',
+  /** 正在切换渲染后端（重建引擎期间为 true） */
+  backendBusy: false,
   fps: 0,
 
   /** 移动端布局（窄屏 / 触屏）与底部抽屉：none | left(控制) | right(监测) */
@@ -117,6 +121,8 @@ export const engineApi: {
   toggleViewshed: (() => void) | null;
   /** 监测布点按钮：未开始→计算；已有结果→清除 */
   togglePlacement: (() => void) | null;
+  /** 切换渲染后端（重建引擎，不刷新页面） */
+  switchBackend: ((pref: 'webgpu' | 'webgl2') => Promise<void>) | null;
 } = {
   triggerSlopeSpike: null,
   focusView: null,
@@ -124,4 +130,5 @@ export const engineApi: {
   clearBorehole: null,
   toggleViewshed: null,
   togglePlacement: null,
+  switchBackend: null,
 };
