@@ -10,7 +10,8 @@ const outDir = path.resolve('screenshots/deploy');
 fs.mkdirSync(outDir, { recursive: true });
 
 const browser = await chromium.launch({ executablePath: CHROME, args: ['--enable-gpu', '--ignore-gpu-blocklist'] });
-const page = await browser.newPage({ viewport: { width: 1600, height: 800 } });
+// https 自签名证书时忽略证书错误（与用户首次点「继续访问」等效）
+const page = await browser.newPage({ viewport: { width: 1600, height: 800 }, ignoreHTTPSErrors: URL.startsWith('https:') });
 const reqs = { dem: 0, demFail: 0, batch: 0, img: 0, imgFail: 0, external: 0, local: 0 };
 page.on('response', (r) => {
   const u = r.url();

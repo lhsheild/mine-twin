@@ -71,6 +71,22 @@ node deploy/verify.mjs http://127.0.0.1:14173/
 
 离线模式下 `verify.mjs` 的 `REQS` 应满足：`external: 0`、`img: 0`、`imgFail: 0`、`demFail: 0`。
 
+## HTTPS（自签名证书 + 同一端口同时支持 HTTP/HTTPS）
+
+`deploy.py` 会自动完成 HTTPS 配置，无需额外操作：
+
+- **证书**：首次部署时在服务器生成自签名证书 `/etc/nginx/ssl/mine-twin.{crt,key}`（RSA 2048、10 年、`SAN=IP:<MINE_SSH_HOST>`，可用 `MINE_TLS_SAN` 覆盖，如 `MINE_TLS_SAN="DNS:mine.example.com,IP:1.2.3.4"`）；已有证书不覆盖。换成受信任证书时，把证书/私钥放到这两个路径后 `nginx -s reload` 即可。
+- **80 端口 HTTP/HTTPS 分流**（`nginx-mine-twin-stream.conf`，依赖 `libnginx-mod-stream`，`deploy.py` 会检查/安装）：公网只映射了一个端口到内网 80（例如 `<server>:10028 → 80`）时，用 `stream` + `ssl_preread` 读首包——TLS 握手转发本机 `8443`（HTTPS server），明文转发本机 `8080`（HTTP server）。所以同一个地址**既能 `http://` 也能 `https://`**，不需要再申请端口映射。
+- **443 也已监听**：若以后在云控制台把某个公网端口映射到内网 `443`（或直接映射 443），可访问 `https://<host>:443/`。
+- **为什么值得上 HTTPS**：浏览器只在安全上下文（HTTPS 或 localhost）暴露 `navigator.gpu`——纯 HTTP 公网地址只能用 WebGL2；上 HTTPS 后站点默认使用 WebGPU（通视分析/监测布点也走 GPU compute），顶栏徽标可随时手动切回 WebGL2。
+- **首次访问提示**：自签名证书会显示「您的连接不是私密连接」，点「高级 → 继续前往」即可（或把 `/etc/nginx/ssl/mine-twin.crt` 导入系统/浏览器受信任根证书，之后不再提示）。
+
+```bash
+# 验证 HTTPS（verify.mjs 对 https 自动忽略自签名证书错误）
+node deploy/verify.mjs https://<host>:<port>/
+# 期望：BACKEND WebGPU（真 GPU 浏览器），REQS 全部同源、ERRS []
+```
+
 ## 注意
 
 - 服务器地址、端口、密码只在环境变量里传入（`MINE_SSH_HOST` / `MINE_SSH_PORT` / `MINE_SSH_USER` / `MINE_SSH_PASS`），不写入仓库。
