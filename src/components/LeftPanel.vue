@@ -77,7 +77,7 @@ function resetCut() {
     <section class="block">
       <div class="head">图层</div>
       <label class="toggle">
-        <span>钻孔柱状（{{ store.stats.boreholeCount }} 孔）</span>
+        <span>钻孔柱状（{{ store.stats.boreholeCount }} 孔 · 点击查看）</span>
         <input type="checkbox" v-model="store.showBoreholes" />
         <span class="sw"></span>
       </label>

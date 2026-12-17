@@ -8,6 +8,7 @@ import LeftPanel from './components/LeftPanel.vue';
 import RightPanel from './components/RightPanel.vue';
 import AlarmBanner from './components/AlarmBanner.vue';
 import Legend from './components/Legend.vue';
+import BoreholeCard from './components/BoreholeCard.vue';
 
 const viewport = ref<HTMLDivElement | null>(null);
 const error = ref<string | null>(null);
@@ -54,6 +55,7 @@ onBeforeUnmount(() => {
     <RightPanel />
     <AlarmBanner />
     <Legend />
+    <BoreholeCard />
 
     <!-- 移动端：底部工具条 + 抽屉遮罩 -->
     <div v-if="store.isMobile && store.sheet === 'none'" class="mobile-bar panel">

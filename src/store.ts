@@ -1,5 +1,6 @@
 import { reactive } from 'vue';
 import { SITE } from './engine/config';
+import type { BoreholeInfo } from './engine/geology/boreholes';
 
 export interface SensorView {
   id: string;
@@ -56,6 +57,9 @@ export const store = reactive({
   showTrucks: true,
   showSensors: true,
 
+  /** 当前选中的钻孔（点击场景中的钻孔柱弹出详情卡片） */
+  selectedBorehole: null as BoreholeInfo | null,
+
   sensors: [] as SensorView[],
   events: [] as EventView[],
   alarm: null as AlarmView | null,
@@ -74,7 +78,13 @@ export const store = reactive({
 export const engineApi: {
   triggerSlopeSpike: (() => void) | null;
   focusView: ((name: 'globe' | 'overview' | 'pit' | 'plant' | 'pond') => void) | null;
+  /** 飞到指定钻孔并选中 */
+  focusBorehole: ((index: number) => void) | null;
+  /** 取消钻孔选中 */
+  clearBorehole: (() => void) | null;
 } = {
   triggerSlopeSpike: null,
   focusView: null,
+  focusBorehole: null,
+  clearBorehole: null,
 };

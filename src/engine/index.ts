@@ -157,6 +157,21 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
   const boreholes = createBoreholes(terrain);
   detailRoot.add(boreholes.group);
 
+  // 钻孔选中高亮环（点击/轻触钻孔后显示在孔口）
+  const pickRingMat = new THREE.MeshBasicNodeMaterial({
+    color: 0xffb060,
+    transparent: true,
+    opacity: 0.9,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  pickRingMat.fog = false;
+  const pickRing = new THREE.Mesh(new THREE.RingGeometry(9, 12, 40), pickRingMat);
+  pickRing.rotation.x = -Math.PI / 2;
+  pickRing.renderOrder = 60;
+  pickRing.visible = false;
+  detailRoot.add(pickRing);
+
   const sim = new Simulator();
   const monitoring = createMonitoring(terrain, sim);
   detailRoot.add(monitoring.group);
@@ -240,6 +255,74 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
   engineApi.triggerSlopeSpike = () => sim.triggerSlopeSpike();
   engineApi.focusView = (name) => focusView(name);
 
+  // ---------- 钻孔选中 / 屏幕空间拾取 ----------
+  const selectBorehole = (index: number) => {
+    const info = index >= 0 ? boreholes.list.find((b) => b.index === index) ?? null : null;
+    store.selectedBorehole = info ? { ...info } : null;
+    if (info) {
+      pickRing.position.set(info.x, info.top + 0.8, info.z);
+      pickRing.visible = true;
+    } else {
+      pickRing.visible = false;
+    }
+  };
+
+  engineApi.focusBorehole = (index) => {
+    const b = boreholes.list.find((x) => x.index === index);
+    if (!b) return;
+    selectBorehole(index);
+    const toTarget = new THREE.Vector3(b.x, b.top - 15, b.z);
+    const toPos = new THREE.Vector3(b.x + 90, b.top + 85, b.z + 110);
+    const r = Math.max(1, camera.position.distanceTo(controls.target));
+    const r1 = toPos.distanceTo(toTarget);
+    const dur = THREE.MathUtils.clamp(0.9 + 0.3 * Math.abs(Math.log(r1 / r)), 0.9, 2.4);
+    startFlight(toPos, toTarget, dur);
+  };
+  engineApi.clearBorehole = () => selectBorehole(-1);
+
+  // 点击/轻触落在孔口 18 px 内即选中最近钻孔（钻孔柱只有 3 m 宽，精确射线拾取在远景几乎点不中）
+  const projV = new THREE.Vector3();
+  const pickScreen = (clientX: number, clientY: number): number => {
+    const rect = renderer.domElement.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return -1;
+    const px = clientX - rect.left;
+    const py = clientY - rect.top;
+    const threshold = Math.max(14, Math.min(26, rect.width / 70));
+    let best = threshold * threshold;
+    let bestIdx = -1;
+    for (const b of boreholes.list) {
+      projV.set(b.x, b.top + 2, b.z).project(camera);
+      if (projV.z < -1 || projV.z > 1) continue;
+      const sx = (projV.x * 0.5 + 0.5) * rect.width;
+      const sy = (-projV.y * 0.5 + 0.5) * rect.height;
+      const d2 = (sx - px) * (sx - px) + (sy - py) * (sy - py);
+      if (d2 < best) {
+        best = d2;
+        bestIdx = b.index;
+      }
+    }
+    return bestIdx;
+  };
+
+  let downX = 0;
+  let downY = 0;
+  let downT = 0;
+  const onPointerDown = (e: PointerEvent) => {
+    downX = e.clientX;
+    downY = e.clientY;
+    downT = performance.now();
+  };
+  const onPointerUp = (e: PointerEvent) => {
+    if (performance.now() - downT > 500) return;
+    if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
+    if (!detailRoot.visible || !store.showBoreholes) return;
+    const idx = pickScreen(e.clientX, e.clientY);
+    if (idx >= 0) selectBorehole(idx);
+    else if (store.selectedBorehole) selectBorehole(-1);
+  };
+  renderer.domElement.addEventListener('pointerdown', onPointerDown);
+  renderer.domElement.addEventListener('pointerup', onPointerUp);
+
   // ---------- 状态应用 ----------
   let lastMode = '';
   let lastCut = -99999;
@@ -263,6 +346,7 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
     if (store.showBoreholes !== lastBore) {
       lastBore = store.showBoreholes;
       boreholes.group.visible = lastBore;
+      if (!lastBore) selectBorehole(-1);
     }
     if (store.showTrucks !== lastTrucks) {
       lastTrucks = store.showTrucks;
@@ -335,6 +419,7 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
 
     // 近景细节 / 远景标记 / 天穹 / 雾与深空背景
     detailRoot.visible = d < DETAIL_DIST;
+    if (!detailRoot.visible && store.selectedBorehole) selectBorehole(-1);
     const ms = clamp01((d - 1.2e6) / 8e6);
     marker.setVisible(ms > 0.01);
     if (ms > 0.01) {
@@ -408,6 +493,7 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
     marker,
     terrain,
     focusView,
+    selectBorehole,
     tileStats: (): TileLayerStats => layer.stats(),
     surfaceHeight: (x: number, z: number) => layer.sampleSurfaceHeight(x, z),
     setDistance(d: number) {
@@ -423,6 +509,8 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
       ro.disconnect();
       window.removeEventListener('orientationchange', onResize);
       window.removeEventListener('resize', onResize);
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointerup', onPointerUp);
       renderer.setAnimationLoop(null);
       controls.dispose();
       layer.dispose();

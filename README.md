@@ -32,6 +32,7 @@
 - **真实地形与影像**：站点位于广西平果市附近（107.62°E, 23.36°N），锚点取 z=15 中心瓦片 `(26179,14196)` 的中心；锚点处 +X 东、+Y 天顶、-Z 北，地形瓦片顶点 = `lonLatToDir(lon,lat) * (R + h) + (0,-R,0)`。真实喀斯特山地直接进网格；z≥14 且落在场地范围内的瓦片顶点叠加合成采场（10 级台阶）/排土场/尾矿库/选厂整平与色调。
 - **地球视图**：顶部「地球」按钮飞到全球视图——所有内容本来就在球上，飞行只是把相机拉到 24000 km；球体完整无缺口，光点 + 光柱 + 脉冲环标记随距离缩放；底图即同一套 z=2 根瓦片（天地图全球影像）。
 - **实景模式**：真实影像地形上叠加合成采场（10 级台阶 + 盘山运输道路开挖）、排土场、尾矿库、选矿厂；20 辆矿卡沿运输路线实时运行（六轮采样渲染地表做最小二乘平面拟合，贴地 + 俯仰/侧倾 + 悬挂平滑 + 坡度重力调制）；9 个监测点（边坡 GNSS / 水位 / 粉尘 / 噪声）。
+- **钻孔交互**：点击/轻触场景中的钻孔（屏幕空间 18 px 容差拾取）弹出详情卡片——孔口标高、孔深、矿层厚度、平均品位 Al₂O₃，4 层地层柱状图 + 沿孔深品位曲线，带「定位该孔」飞行定位与选中高亮环；点空白处/关闭按钮取消选中。
 - **透视模式**：地表半透明，地下矿体按 Al₂O₃ 品位体渲染（TSL 光线步进，72 步前向合成），支持东西向任意剖切面。
 - **钻孔**：42 个合成钻孔，四段地层柱（覆盖层 / 黏土岩 / 铝土矿层 / 灰岩）。
 - **安全预警**：阈值状态机（正常/关注/超限），超限时场景红色脉冲 + 撤离路线动画 + 告警横幅 + 事件流；可点击「模拟边坡位移突增」触发演练。
@@ -46,7 +47,7 @@
 
 | 数据 | 来源 | 说明 |
 |---|---|---|
-| 影像 / 注记 | 天地图 DataServer（`img_w` 至 z=17、`cia_w` 至 z=15） | **需自备天地图浏览器端 key**：复制 `.env.example` 为 `.env.local` 并填 `VITE_TDT_KEY`（响应带 `Access-Control-Allow-Origin: *`，浏览器直连）；按视距与屏幕误差按需加载四叉树瓦片 |
+| 影像 / 注记 | 天地图 DataServer（`img_w` 至 z=17、`cia_w` 至 z=15） | **需自备天地图浏览器端 key**：复制 `.env.example` 为 `.env.local` 并填 `VITE_TDT_KEY`（响应带 `Access-Control-Allow-Origin: *`，浏览器直连）；按视距与屏幕误差按需加载四叉树瓦片。**离线/内网部署**：`scripts/fetch-dom.mjs` 把演示所需 3120 张影像/注记瓦片（z2–z4 全球、z5–z9 区域、z10–z17 矿区，约 32 MB）下载到 `deploy/dom/`，由 nginx `/dom/` 本地托管，前端用 `VITE_DOM_BASE=/dom` 构建后完全不再访问外网 |
 | 地形高程 | AWS Open Data Terrain Tiles（Terrarium 编码，封顶 z=14） | S3 无 CORS 头且国内单张延迟 1–3 s：浏览器经同源批量代理 `/dem-batch?list=z/x/y,...`（`vite.config.ts` 插件，Node 侧并行拉取后一次返回 base64，绕开浏览器同源 6 连接限制），失败回退单张 `/dem/*` 代理；瓦片按 z9/z10/z14 分级共享并后台预热 |
 | 采场 / 矿体 / 钻孔 / 矿卡 / 监测 | 程序化合成 | 仅作演示，不含真实矿山资料 |
 
@@ -70,11 +71,12 @@ node scripts/zoom-check.mjs # 真 GPU 连续快速缩放检查（从地球滚回
 node scripts/truck-check.mjs # 真 GPU 矿车贴地检查（六轮轮底高度 vs 渲染地表误差 + 近景截图，screenshots/trucks/）
 node scripts/mobile-shot.mjs # 移动端模拟（390×844 @2x 触屏 + 横屏 844×390，screenshots/mobile/）
 node scripts/fetch-dem.mjs  # 下载矿区所需 Terrarium DEM 瓦片到 deploy/dem/（部署到服务器用）
+node scripts/fetch-dom.mjs  # 下载演示所需天地图影像/注记瓦片到 deploy/dom/（离线/内网部署用）
 ```
 
-## 部署（静态站点 + nginx 本地 DEM 瓦片）
+## 部署（静态站点 + nginx 本地 DEM / DOM 瓦片）
 
-`deploy/` 提供一套可直接复用的部署方案：静态站点放在 `/var/www/mine-twin/`，DEM 瓦片下载到本地由 nginx 托管（缺失时回源 S3 并缓存），前端用 `VITE_DEM_BATCH=0` 构建后直接请求同源 `/dem/{z}/{x}/{y}.png`。步骤、nginx 配置（`deploy/nginx-mine-twin.conf`）、部署脚本（`deploy/deploy.py`，服务器地址/密码全部走环境变量）与验证脚本（`deploy/verify.mjs`、`deploy/tunnel.py`）见 [deploy/README.md](deploy/README.md)。
+`deploy/` 提供一套可直接复用的部署方案：静态站点放在 `/var/www/mine-twin/`，DEM 与 DOM 瓦片下载到本地由 nginx 托管（DEM 缺失时回源 S3 并缓存），前端用 `VITE_DEM_BATCH=0 VITE_DOM_BASE=/dom` 构建后直接请求同源 `/dem/`、`/dom/`，**整个站点不依赖任何外网**（天地图 key 只在下载瓦片时本地用）。步骤、nginx 配置（`deploy/nginx-mine-twin.conf`）、部署脚本（`deploy/deploy.py`，服务器地址/密码全部走环境变量）与验证脚本（`deploy/verify.mjs`、`deploy/tunnel.py`）见 [deploy/README.md](deploy/README.md)。
 
 ## 目录结构
 
@@ -83,7 +85,7 @@ src/
   main.ts / App.vue / style.css
   device.ts                # 终端探测：isCoarsePointer / isMobileLayout / isLowPowerDevice
   store.ts                 # Vue reactive 状态 + engineApi 命令接口 + 移动端抽屉状态
-  components/              # TopBar / LeftPanel / RightPanel / AlarmBanner / Legend
+  components/              # TopBar / LeftPanel / RightPanel / AlarmBanner / Legend / BoreholeCard
   engine/
     index.ts               # 渲染器、加载编排、场景装配、视图切换、主循环
     config.ts              # 场地参数（本地 ENU 坐标：X 东 Y 上 Z 南，单位米）
@@ -95,7 +97,7 @@ src/
     terrain/heightfield.ts # siteRefsFor(dem) 计算合成基准 + buildTerrain / sampleHeight（场地高程场，供钻孔/监测落位）
     geology/gradeField.ts  # 合成矿体透镜体 → 96×64×96 3D 纹理（品位/矿层掩码）
     geology/volume.ts      # TSL 光线步进体渲染 + 剖切面
-    geology/boreholes.ts   # 合成钻孔柱状
+    geology/boreholes.ts   # 合成钻孔柱状 + 地层/品位剖面数据（供点击详情卡片）
     scene/tileLayer.ts     # 球面四叉树瓦片金字塔：分裂/剔除/调度/合成纹理与网格/淡入/祖先兜底/LRU
     scene/siteMarker.ts    # 地球视图站点标记（光点 + 光柱 + 脉冲环，随距离缩放）
     scene/sky.ts           # 渐变天穹、雾、半球光、平行光阴影
@@ -107,6 +109,8 @@ scripts/shot.mjs           # Playwright 无头截图（冒烟）
 scripts/lod-shot.mjs       # Playwright 逐级缩放截图（LOD 过渡检查）
 scripts/zoom-check.mjs     # Playwright 真 GPU 连续缩放检查（逐帧断言无「无已就绪祖先」的叶子）
 scripts/truck-check.mjs    # Playwright 真 GPU 矿车贴地检查（六轮轮底 vs 渲染地表误差）
+scripts/fetch-dem.mjs      # 下载 Terrarium DEM 瓦片到 deploy/dem/（部署用）
+scripts/fetch-dom.mjs      # 下载天地图 img_w/cia_w 瓦片到 deploy/dom/（离线/内网部署用）
 docs/00-concept.md         # 项目构思、架构、踩坑记录、演示脚本
 ```
 
@@ -145,6 +149,7 @@ layer.update(camera, container.clientHeight, dt, time);
 - 材质：`MeshStandardNodeMaterial({ vertexColors, roughness 0.95, map, transparent: true, depthWrite: false })`，`opacityNode = alpha × modeAlphaNode`（实景 1 / 透视 0.26），`renderOrder = 4 + z`；叠加物 renderOrder：矿体 30 / 剖切面 31 / 边 32 / 监测环 40 / 撤离路线 42 / 脉冲 44 / 站点标记 60。
 - 体渲染：`Data3DTexture` + `Fn(() => { Loop(72, ...) })` 光线步进；`assign/addAssign` 必须在 `Fn` 内（TSL 要求有 stack）。
 - 透视模式：地形 `transparent + depthWrite=false + renderOrder=4+z`，体渲染 `renderOrder=30`；不透明地物（建筑/矿卡/钻孔）先写深度，透明地形仍能正确遮挡它们。
+- 钻孔拾取：钻孔柱只有 3 m 宽，远景精确射线拾取几乎点不中，改为**屏幕空间拾取**——把 42 个孔口投影到屏幕，点击/轻触落在 18 px（随屏宽 14–26 px）内选最近钻孔；`pointerdown/up` 位移 ≤ 6 px 且 ≤ 500 ms 才算点击（不干扰 OrbitControls 拖动）。详情数据（地层厚度/品位剖面）在 `boreholes.ts` 用独立随机种子生成，不改变原柱状布局。
 - 矿卡贴地/碰撞：`TileLayer.sampleSurfaceHeight(x, z)` 沿当前渲染集找到覆盖该点的实际渲染瓦片，按与 GPU 完全相同的网格分段 + 三角剖分（对角线 b–c）取高度；矿卡每帧在六个车轮接地点采样后做最小二乘平面拟合 `y = a + b·前向 + c·右向`（俯仰 `-atan b`、侧倾 `atan c`），高度/姿态做 45 ms 低通（等效悬挂），上坡减速下坡略快。路线只定义 XZ，高度完全由地表决定。
 - 无头验证环境：SwiftShader 下没有 WebGPU 适配器（走 WebGL2 回退、帧率低）；加 `--enable-gpu --ignore-gpu-blocklist` 可让无头 Chromium 用上本机真实 GPU 与 WebGPU（`zoom-check.mjs` 即如此，160 fps）。真实浏览器（Chrome/Edge 113+）下自动使用 WebGPU。
 - 移动端：`device.ts` 用 `(pointer: coarse)` / `(max-width: 900px)` 判断低性能档与移动布局；`loader.setImageConcurrency()` 与 `TileLayerOptions{splitPx,maxJobs,maxNodes}` 可在运行时降档；`scripts/mobile-shot.mjs` 用 Playwright 设备模拟 + CDP `Input.dispatchTouchEvent` 验证单指旋转与双指捏合。
@@ -152,7 +157,6 @@ layer.update(camera, container.clientHeight, dt, time);
 ## 待做
 
 - WebGPU compute 通视分析 / 监测布点（WebGL2 走 CPU 兜底）
-- 点击钻孔查看柱状图与品位曲线
 - 更精细的采场道路与建筑模型
 
 ## 许可

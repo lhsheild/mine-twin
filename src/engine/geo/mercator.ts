@@ -108,8 +108,15 @@ export function localToBlockUV(x: number, z: number, block: TierBlock) {
 
 const SUBS = ['t0', 't1', 't2', 't3', 't4', 't5', 't6', 't7'];
 
-/** 天地图瓦片地址（DataServer，img_w 影像 / cia_w 影像注记） */
+/**
+ * 本地影像瓦片目录（可选）：构建时设 VITE_DOM_BASE=/dom 后，影像/注记改为请求同源
+ * /dom/{layer}/{z}/{x}/{y}.png（由 nginx 托管本地瓦片），内网/离线环境不再依赖天地图外网。
+ */
+const DOM_BASE = ((import.meta.env.VITE_DOM_BASE as string | undefined) ?? '').replace(/\/+$/, '');
+
+/** 影像 / 注记瓦片地址（默认天地图 DataServer；配置 VITE_DOM_BASE 后走本地瓦片） */
 export function tdtUrl(layer: 'img_w' | 'cia_w', x: number, y: number, z: number) {
+  if (DOM_BASE) return `${DOM_BASE}/${layer}/${z}/${x}/${y}.png`;
   const s = SUBS[(x + y) & 7];
   return `https://${s}.tianditu.gov.cn/DataServer?T=${layer}&x=${x}&y=${y}&l=${z}&tk=${TIANDITU_KEY}`;
 }

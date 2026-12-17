@@ -1,15 +1,13 @@
-"""部署 MineTwin 到服务器（paramiko）：上传 dist + 本地 DEM 瓦片 + nginx 配置并重载
+"""部署 MineTwin 到服务器（paramiko）：上传 dist + 本地 DEM / DOM 瓦片 + nginx 配置并重载
 
-用法（先本地构建与打包）：
-  VITE_DEM_BATCH=0 npx vite build
+用法（先本地构建与打包；DOM 瓦片可选，有 deploy/dom.tar.gz 就会一起上传）：
+  VITE_DEM_BATCH=0 VITE_DOM_BASE=/dom npx vite build   # 离线影像模式（DOM 走本地 /dom/）
   tar -czf deploy/dist.tar.gz -C dist .
   tar -czf deploy/dem.tar.gz -C deploy/dem .
-  MINE_SSH_PASS=... python deploy/deploy.py
+  tar -czf deploy/dom.tar.gz -C deploy/dom .           # 可选：本地影像/注记瓦片
+  MINE_SSH_HOST=... MINE_SSH_PORT=... MINE_SSH_PASS=... python deploy/deploy.py
 """
 import os
-import posixpath
-import sys
-import time
 import paramiko
 
 HOST = os.environ["MINE_SSH_HOST"]
@@ -20,7 +18,7 @@ WEB_ROOT = os.environ.get("MINE_WEB_ROOT", "/var/www/mine-twin")
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def exec_cmd(cli, cmd, timeout=180, check=True):
+def exec_cmd(cli, cmd, timeout=300, check=True):
     stdin, stdout, stderr = cli.exec_command(cmd, timeout=timeout)
     out = stdout.read().decode("utf-8", "replace")
     err = stderr.read().decode("utf-8", "replace")
@@ -34,10 +32,6 @@ def exec_cmd(cli, cmd, timeout=180, check=True):
     return code, out
 
 
-def sftp_put(sftp, local, remote):
-    sftp.put(local, remote, callback=None, confirm=True)
-
-
 def main():
     cli = paramiko.SSHClient()
     cli.set_missing_host_key_policy(paramiko.AutoAddPolicy())
@@ -45,9 +39,9 @@ def main():
     print("connected", HOST, PORT)
 
     # 1) 目录
-    exec_cmd(cli, f"mkdir -p {WEB_ROOT}/dem /var/cache/nginx/mine_dem /tmp/minetwin-deploy")
+    exec_cmd(cli, f"mkdir -p {WEB_ROOT}/dem {WEB_ROOT}/dom /var/cache/nginx/mine_dem /tmp/minetwin-deploy")
 
-    # 2) 上传并解包
+    # 2) 上传
     sftp = cli.open_sftp()
     for name in ("dist.tar.gz", "dem.tar.gz"):
         local = os.path.join(HERE, name)
@@ -55,13 +49,28 @@ def main():
             raise SystemExit(f"missing {local}")
         remote = f"/tmp/minetwin-deploy/{name}"
         print("upload", name, f"{os.path.getsize(local)/1024/1024:.1f} MB")
-        sftp_put(sftp, local, remote)
-    conf_local = os.path.join(HERE, "nginx-mine-twin.conf")
-    sftp_put(sftp, conf_local, "/tmp/minetwin-deploy/nginx-mine-twin.conf")
+        sftp.put(local, remote, confirm=True)
+    dom_tar = os.path.join(HERE, "dom.tar.gz")
+    has_dom = os.path.exists(dom_tar)
+    if has_dom:
+        print("upload dom.tar.gz", f"{os.path.getsize(dom_tar)/1024/1024:.1f} MB")
+        sftp.put(dom_tar, "/tmp/minetwin-deploy/dom.tar.gz", confirm=True)
+    sftp.put(os.path.join(HERE, "nginx-mine-twin.conf"), "/tmp/minetwin-deploy/nginx-mine-twin.conf", confirm=True)
     sftp.close()
 
-    # 3) 清空旧静态文件（保留 dem 目录，避免重复上传瓦片）+ 解包
-    exec_cmd(cli, f"find {WEB_ROOT} -mindepth 1 -maxdepth 1 ! -name dem -exec rm -rf {{}} +; tar -xzf /tmp/minetwin-deploy/dist.tar.gz -C {WEB_ROOT} && tar -xzf /tmp/minetwin-deploy/dem.tar.gz -C {WEB_ROOT}/dem && ls {WEB_ROOT} && find {WEB_ROOT}/dem -name '*.png' | wc -l")
+    # 3) 清空旧静态文件（保留 dem / dom 目录）+ 解包
+    cmd = (
+        f"find {WEB_ROOT} -mindepth 1 -maxdepth 1 ! -name dem ! -name dom -exec rm -rf {{}} +; "
+        f"tar -xzf /tmp/minetwin-deploy/dist.tar.gz -C {WEB_ROOT} && "
+        f"tar -xzf /tmp/minetwin-deploy/dem.tar.gz -C {WEB_ROOT}/dem"
+    )
+    if has_dom:
+        cmd += f" && tar -xzf /tmp/minetwin-deploy/dom.tar.gz -C {WEB_ROOT}/dom"
+    cmd += (
+        f" && ls {WEB_ROOT} && echo -n 'dem png: ' && find {WEB_ROOT}/dem -name '*.png' | wc -l"
+        f" && echo -n 'dom png: ' && find {WEB_ROOT}/dom -name '*.png' | wc -l"
+    )
+    exec_cmd(cli, cmd)
 
     # 4) nginx 配置：禁用 Ubuntu 默认站点（同样监听 80 default_server）
     exec_cmd(cli, "if [ -e /etc/nginx/sites-enabled/default ]; then rm -f /etc/nginx/sites-enabled/default; fi; cp /tmp/minetwin-deploy/nginx-mine-twin.conf /etc/nginx/conf.d/mine-twin.conf")
@@ -78,6 +87,8 @@ def main():
         "echo '--- asset:'; A=$(curl -s http://127.0.0.1/ | grep -o '/assets/index-[^\"]*\\.js' | head -1); curl -s -o /dev/null -w \"$A %{http_code} %{size_download}B\\n\" http://127.0.0.1$A; "
         "echo '--- dem local:'; curl -s -o /dev/null -w '%{http_code} %{content_type} %{size_download}B\\n' http://127.0.0.1/dem/9/409/221.png; "
         "echo '--- dem fallback(s3):'; curl -s -o /dev/null -w '%{http_code} %{content_type} %{size_download}B %{time_total}s\\n' --max-time 30 http://127.0.0.1/dem/9/400/220.png; "
+        "echo '--- dom local img:'; curl -s -o /dev/null -w '%{http_code} %{content_type} %{size_download}B\\n' http://127.0.0.1/dom/img_w/15/26179/14196.png; "
+        "echo '--- dom local label:'; curl -s -o /dev/null -w '%{http_code} %{content_type} %{size_download}B\\n' http://127.0.0.1/dom/cia_w/15/26179/14196.png; "
         "echo '--- dem-batch:'; curl -s -o /dev/null -w '%{http_code}\\n' http://127.0.0.1/dem-batch",
         timeout=120,
         check=False,
