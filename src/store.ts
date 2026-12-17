@@ -36,6 +36,10 @@ export const store = reactive({
   backendPref: 'webgpu' as 'webgpu' | 'webgl2',
   /** 正在切换渲染后端（重建引擎期间为 true） */
   backendBusy: false,
+  /** 偏好 WebGPU 但回退到 WebGL2 的原因（用于提示用户） */
+  webgpuReason: '' as '' | 'insecure' | 'no-api' | 'no-adapter',
+  /** 顶栏临时提示（如切换 WebGPU 失败原因），数秒后自动消失 */
+  backendNotice: '',
   fps: 0,
 
   /** 移动端布局（窄屏 / 触屏）与底部抽屉：none | left(控制) | right(监测) */

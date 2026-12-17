@@ -213,6 +213,12 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
   store.stats.truckCount = trucks.count;
   store.stats.boreholeCount = boreholes.list.length;
   store.backend = (renderer.backend as any)?.isWebGPUBackend ? 'WebGPU' : 'WebGL2';
+  // 偏好 WebGPU 却回退到 WebGL2 时记录原因（安全上下文 / 浏览器不支持 / 无适配器），供 UI 提示
+  if (pref === 'webgpu' && store.backend !== 'WebGPU') {
+    store.webgpuReason = !window.isSecureContext ? 'insecure' : !('gpu' in navigator) ? 'no-api' : 'no-adapter';
+  } else {
+    store.webgpuReason = '';
+  }
 
   // ---------- 相机飞行（Cesium 式平滑过渡） ----------
   let flight: Flight | null = null;

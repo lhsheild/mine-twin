@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import { createMineEngine, type MineEngine } from './engine';
-import { setBackendPref } from './engine/backend';
+import { setBackendPref, webgpuReasonText } from './engine/backend';
 import { engineApi, store } from './store';
 import { MOBILE_QUERY } from './device';
 import TopBar from './components/TopBar.vue';
@@ -84,6 +84,12 @@ async function switchBackend(pref: 'webgpu' | 'webgl2') {
     if (viewport.value) viewport.value.innerHTML = '';
     resetTransientState();
     await mountEngine(pref === 'webgl2' ? '正在切换渲染后端（WebGL2）…' : '正在切换渲染后端（WebGPU）…');
+    // 请求 WebGPU 但回退到 WebGL2：明确告诉用户原因，而不是静默停在 WebGL2
+    if (pref === 'webgpu' && store.backend !== 'WebGPU') {
+      store.backendNotice = `无法切换到 WebGPU：${webgpuReasonText(store.webgpuReason)}`;
+    } else {
+      store.backendNotice = '';
+    }
   } finally {
     store.backendBusy = false;
   }

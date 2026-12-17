@@ -4,6 +4,22 @@
  */
 export type BackendPref = 'webgpu' | 'webgl2';
 
+/** WebGPU 不可用（回退 WebGL2）的原因：'' = 可用 / 未探测 */
+export type WebGPUReason = '' | 'insecure' | 'no-api' | 'no-adapter';
+
+export function webgpuReasonText(reason: WebGPUReason): string {
+  switch (reason) {
+    case 'insecure':
+      return 'WebGPU 仅向安全上下文（HTTPS 或 localhost / 127.0.0.1）开放；当前页面是 http:// 公网/局域网地址，浏览器不提供 navigator.gpu，只能回退 WebGL2';
+    case 'no-api':
+      return '当前浏览器未提供 WebGPU（navigator.gpu 不存在），请使用 Chrome / Edge 113+ 等支持 WebGPU 的浏览器';
+    case 'no-adapter':
+      return '浏览器支持 WebGPU，但未能创建 GPU 适配器（显卡被禁用或驱动在黑名单中），已回退 WebGL2';
+    default:
+      return '';
+  }
+}
+
 const STORAGE_KEY = 'minetwin.backend';
 
 export function getBackendPref(): BackendPref {

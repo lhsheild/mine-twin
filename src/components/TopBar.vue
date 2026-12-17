@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch, onBeforeUnmount } from 'vue';
 import { engineApi, store } from '../store';
+import { webgpuReasonText } from '../engine/backend';
 
 type ViewKey = 'globe' | 'overview' | 'pit' | 'plant' | 'pond';
 
@@ -19,6 +20,21 @@ function go(key: ViewKey) {
   engineApi.focusView?.(key);
 }
 
+let noticeTimer: number | undefined;
+// 切换失败等提示：App.vue / 本组件写入 store.backendNotice 后，7 秒自动消失
+watch(
+  () => store.backendNotice,
+  (v) => {
+    window.clearTimeout(noticeTimer);
+    if (v) {
+      noticeTimer = window.setTimeout(() => {
+        store.backendNotice = '';
+      }, 7000);
+    }
+  },
+);
+onBeforeUnmount(() => window.clearTimeout(noticeTimer));
+
 const clock = computed(() => {
   const t = store.stats.simTime;
   const m = Math.floor(t / 60);
@@ -29,12 +45,20 @@ const clock = computed(() => {
 /** 点击后端徽标切换渲染后端：WebGPU（优先，不可用时自动回退 WebGL2）↔ 强制 WebGL2 */
 const backendTitle = computed(() => {
   if (store.backendBusy) return '正在切换渲染后端…';
+  if (store.backendPref === 'webgpu' && store.backend === 'WebGL2' && store.webgpuReason) {
+    return `当前渲染后端：WebGL2（WebGPU 不可用：${webgpuReasonText(store.webgpuReason)}）`;
+  }
   const next = store.backendPref === 'webgl2' ? 'WebGPU（不可用时自动回退 WebGL2）' : 'WebGL2';
   return `当前渲染后端：${store.backend}，点击切换到 ${next}`;
 });
 
 async function toggleBackend() {
   if (store.backendBusy || !engineApi.switchBackend) return;
+  // 偏好已是 WebGPU 但浏览器回退到 WebGL2：直接提示原因，不做无意义的重建
+  if (store.backendPref === 'webgpu' && store.backend === 'WebGL2' && store.webgpuReason) {
+    store.backendNotice = `无法切换到 WebGPU：${webgpuReasonText(store.webgpuReason)}`;
+    return;
+  }
   const target = store.backendPref === 'webgl2' ? 'webgpu' : 'webgl2';
   await engineApi.switchBackend(target);
 }
@@ -82,6 +106,9 @@ async function toggleBackend() {
       <div class="metric">
         <span class="k">运行时长</span>
         <span class="v num">{{ clock }}</span>
+      </div>
+      <div v-if="store.backendNotice" class="backend-tip" role="status" @click="store.backendNotice = ''">
+        {{ store.backendNotice }}
       </div>
     </div>
   </header>
@@ -176,9 +203,27 @@ async function toggleBackend() {
 }
 
 .meta {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 18px;
+}
+
+.backend-tip {
+  position: absolute;
+  top: calc(100% + 12px);
+  right: 0;
+  width: min(420px, 72vw);
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(22, 30, 40, 0.94);
+  border: 1px solid rgba(255, 154, 60, 0.45);
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.55;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  z-index: 30;
+  cursor: pointer;
 }
 
 .chip {
