@@ -78,6 +78,8 @@ export function buildGradeField(bounds: OreBounds): GradeField {
   let gradeSum = 0;
   let maxGrade = 0;
 
+  const rotC = LENSES.map((L) => ({ c: Math.cos(L.rot), s: Math.sin(L.rot) }));
+
   for (let iz = 0; iz < d; iz++) {
     const z = minZ + (iz + 0.5) * sz;
     for (let iy = 0; iy < h; iy++) {
@@ -87,11 +89,12 @@ export function buildGradeField(bounds: OreBounds): GradeField {
 
         let mask = 0;
         let grade = 0;
-        for (const L of LENSES) {
+        for (let li = 0; li < LENSES.length; li++) {
+          const L = LENSES[li];
           const dx = x - L.cx;
           const dz = z - L.cz;
-          const c = Math.cos(L.rot);
-          const s = Math.sin(L.rot);
+          const c = rotC[li].c;
+          const s = rotC[li].s;
           const u = dx * c + dz * s;
           const v = -dx * s + dz * c;
           const cy = pitFloor + L.dy;

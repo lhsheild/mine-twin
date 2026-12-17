@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch, onBeforeUnmount } from 'vue';
+import { computed, watch, onBeforeUnmount } from 'vue';
 import { engineApi, store } from '../store';
 import { webgpuReasonText } from '../engine/backend';
 
@@ -13,10 +13,8 @@ const views = [
   { key: 'pond', label: '尾矿库' },
 ] as const;
 
-const currentView = ref<'overview' | 'pit' | 'plant' | 'pond'>('overview');
-
 function go(key: ViewKey) {
-  if (key !== 'globe') currentView.value = key;
+  if (key !== 'globe') store.currentView = key;
   engineApi.focusView?.(key);
 }
 
@@ -80,8 +78,14 @@ async function toggleBackend() {
       <button
         v-for="v in views"
         :key="v.key"
+        type="button"
         class="view-btn"
-        :class="{ on: store.view === 'globe' ? v.key === 'globe' : v.key !== 'globe' && v.key === currentView }"
+        :class="{
+          on: store.view === 'globe' ? v.key === 'globe' : v.key !== 'globe' && v.key === store.currentView,
+        }"
+        :aria-pressed="
+          store.view === 'globe' ? v.key === 'globe' : v.key !== 'globe' && v.key === store.currentView
+        "
         @click="go(v.key)"
       >
         {{ v.label }}
@@ -90,6 +94,7 @@ async function toggleBackend() {
 
     <div class="meta">
       <button
+        type="button"
         class="chip chip-btn"
         :class="store.backend === 'WebGPU' ? 'chip-ok' : 'chip-cyan'"
         :title="backendTitle"
@@ -107,8 +112,9 @@ async function toggleBackend() {
         <span class="k">运行时长</span>
         <span class="v num">{{ clock }}</span>
       </div>
-      <div v-if="store.backendNotice" class="backend-tip" role="status" @click="store.backendNotice = ''">
-        {{ store.backendNotice }}
+      <div v-if="store.backendNotice" class="backend-tip" role="status" aria-live="polite" @click="store.backendNotice = ''">
+        <span>{{ store.backendNotice }}</span>
+        <button type="button" class="tip-close" aria-label="关闭后端提示" @click.stop="store.backendNotice = ''">×</button>
       </div>
     </div>
   </header>
@@ -224,6 +230,26 @@ async function toggleBackend() {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
   z-index: 30;
   cursor: pointer;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.tip-close {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  color: var(--text-2);
+  font-size: 15px;
+  line-height: 1;
+}
+
+@media (hover: hover) {
+  .tip-close:hover {
+    background: rgba(126, 180, 220, 0.14);
+    color: var(--text);
+  }
 }
 
 .chip {

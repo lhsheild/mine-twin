@@ -6,7 +6,7 @@
   --line-strong: rgba(126, 180, 220, 0.3);
   --text: #e8eef4;
   --text-2: #9fb2c4;
-  --text-3: #6d8296;
+  --text-3: #8298ac;
   --accent: #ff9a3c;
   --accent-soft: rgba(255, 154, 60, 0.14);
   --cyan: #5fd3ff;
@@ -45,14 +45,14 @@ body,
   /* 移动端浏览器地址栏伸缩时用动态视口高度，避免底部被裁 */
   height: 100dvh;
   overflow: hidden;
-  user-select: none;
-  -webkit-user-select: none;
 }
 
 .viewport {
   position: absolute;
   inset: 0;
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .viewport canvas {
@@ -98,6 +98,22 @@ button {
   background: none;
   padding: 0;
   touch-action: manipulation;
+}
+
+:where(button, input, select, textarea, a, [tabindex]):focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 @media (max-width: 900px) {

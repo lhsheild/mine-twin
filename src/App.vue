@@ -13,6 +13,7 @@ import BoreholeCard from './components/BoreholeCard.vue';
 
 const viewport = ref<HTMLDivElement | null>(null);
 const error = ref<string | null>(null);
+let mountToken = 0;
 let engine: MineEngine | null = null;
 
 let mq: MediaQueryList | null = null;
@@ -29,10 +30,30 @@ function toggleMode() {
   store.mode = store.mode === 'xray' ? 'solid' : 'xray';
 }
 
+function onKeydown(e: KeyboardEvent) {
+  if (e.key !== 'Escape') return;
+  if (store.selectedBorehole) {
+    engineApi.clearBorehole?.();
+    return;
+  }
+  if (store.sheet !== 'none') {
+    store.sheet = 'none';
+    return;
+  }
+  if (store.viewshed.picking) {
+    engineApi.toggleViewshed?.();
+    return;
+  }
+  store.backendNotice = '';
+}
+
 /** 重建引擎前清掉依赖旧引擎的瞬时状态（分析结果 / 选中项 / 告警） */
 function resetTransientState() {
   store.fps = 0;
   store.view = 'site';
+  store.currentView = 'overview';
+  store.sheet = 'none';
+  store.backendNotice = '';
   store.selectedBorehole = null;
   store.alarm = null;
   store.events = [];
@@ -57,15 +78,24 @@ function resetTransientState() {
 }
 
 async function mountEngine(label = '准备加载…') {
-  if (!viewport.value) return;
+  const el = viewport.value;
+  if (!el) return;
+  const token = ++mountToken;
   error.value = null;
   store.loading.active = true;
   store.loading.pct = 0;
   store.loading.text = label;
   store.ready = false;
   try {
-    engine = await createMineEngine(viewport.value);
+    const next = await createMineEngine(el);
+    // 初始化期间可能已卸载或切换后端：销毁孤儿引擎，避免泄漏 WebGL/WebGPU 上下文
+    if (token !== mountToken || !el.isConnected) {
+      next.dispose();
+      return;
+    }
+    engine = next;
   } catch (e: any) {
+    if (token !== mountToken) return;
     console.error(e);
     error.value = e?.message ?? String(e);
     store.loading.active = false;
@@ -79,6 +109,7 @@ async function switchBackend(pref: 'webgpu' | 'webgl2') {
   store.backendBusy = true;
   setBackendPref(pref);
   try {
+    mountToken++;
     engine?.dispose();
     engine = null;
     if (viewport.value) viewport.value.innerHTML = '';
@@ -99,14 +130,18 @@ onMounted(async () => {
   mq = window.matchMedia(MOBILE_QUERY);
   syncMobile();
   mq.addEventListener('change', syncMobile);
+  window.addEventListener('keydown', onKeydown);
   engineApi.switchBackend = switchBackend;
   await mountEngine();
 });
 
 onBeforeUnmount(() => {
+  mountToken++;
   engineApi.switchBackend = null;
   mq?.removeEventListener('change', syncMobile);
+  window.removeEventListener('keydown', onKeydown);
   engine?.dispose();
+  engine = null;
 });
 </script>
 
@@ -122,24 +157,25 @@ onBeforeUnmount(() => {
 
     <!-- 移动端：底部工具条 + 抽屉遮罩 -->
     <div v-if="store.isMobile && store.sheet === 'none'" class="mobile-bar panel">
-      <button class="mb-btn" :class="{ on: store.sheet === 'left' }" @click="toggleSheet('left')">
+      <button type="button" class="mb-btn" @click="toggleSheet('left')">
         <span class="mb-ico">☰</span>控制
       </button>
-      <button class="mb-btn" :class="{ on: store.sheet === 'right' }" @click="toggleSheet('right')">
+      <button type="button" class="mb-btn" @click="toggleSheet('right')">
         <span class="mb-ico">◉</span>监测
         <i v-if="store.alarm" class="mb-dot"></i>
       </button>
-      <button class="mb-btn" :class="{ on: store.mode === 'xray' }" @click="toggleMode">
+      <button type="button" class="mb-btn" :class="{ on: store.mode === 'xray' }" :aria-pressed="store.mode === 'xray'" @click="toggleMode">
         <span class="mb-ico">◈</span>{{ store.mode === 'xray' ? '实景' : '透视' }}
       </button>
     </div>
     <div
       v-if="store.isMobile && store.sheet !== 'none'"
       class="sheet-mask"
+      aria-hidden="true"
       @click="store.sheet = 'none'"
     ></div>
 
-    <div v-if="store.loading.active && !error" class="loading">
+    <div v-if="store.loading.active && !error" class="loading" role="status" aria-live="polite">
       <div class="load-box">
         <div class="load-title">MineTwin · 正在加载真实地理数据</div>
         <div class="load-bar"><i :style="{ width: store.loading.pct + '%' }"></i></div>
@@ -149,7 +185,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
-    <div v-if="error" class="loading error">初始化失败：{{ error }}</div>
+    <div v-if="error" class="loading error" role="alert">初始化失败：{{ error }}</div>
   </div>
 </template>
 

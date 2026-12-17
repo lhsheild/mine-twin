@@ -1,9 +1,10 @@
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 import path from 'node:path';
+import { chromePath, targetUrl } from './browser.mjs';
 
-const exe = 'C:/Users/a7818/AppData/Local/ms-playwright/chromium-1228/chrome-win64/chrome.exe';
-const url = process.env.SHOT_URL || 'http://127.0.0.1:4173/';
+const exe = chromePath();
+const url = targetUrl();
 const outDir = path.resolve('screenshots/mobile');
 fs.mkdirSync(outDir, { recursive: true });
 
@@ -43,9 +44,11 @@ async function settle(page, maxMs = 40000) {
 
 const { ctx, page } = await newPage({ width: 390, height: 844 }, 2);
 const t0 = Date.now();
+let failed = false;
 try {
   await page.waitForSelector('.loading', { state: 'detached', timeout: 150000 });
 } catch {
+  failed = true;
   logs.push('[mobile] loading overlay still visible');
 }
 console.log('LOAD_MS', Date.now() - t0);
@@ -100,6 +103,10 @@ await page.waitForTimeout(600);
 const afterRotate = await page.evaluate(() => window.__mine.camera.position.toArray());
 const moved = Math.hypot(...afterRotate.map((v, i) => v - before[i]));
 console.log('TOUCH_ROTATE_MOVED', Math.round(moved));
+if (moved <= 1) {
+  failed = true;
+  logs.push('[mobile] touch rotate did not move camera');
+}
 
 // 2) 双指捏合放大
 const d0 = await page.evaluate(() => window.__mine.camera.position.distanceTo(window.__mine.controls.target));
@@ -117,6 +124,10 @@ await touch('touchEnd', []);
 await page.waitForTimeout(700);
 const d1 = await page.evaluate(() => window.__mine.camera.position.distanceTo(window.__mine.controls.target));
 console.log('PINCH_DIST', Math.round(d0), '->', Math.round(d1), d1 < d0 ? 'ZOOM_IN_OK' : 'NO_ZOOM');
+if (!(d1 < d0)) {
+  failed = true;
+  logs.push('[mobile] pinch zoom did not zoom in');
+}
 
 // 回到全景再继续 UI 流程
 await page.locator('.view-btn', { hasText: '全景' }).click();
@@ -188,6 +199,7 @@ const land = await newPage({ width: 844, height: 390 }, 2);
 try {
   await land.page.waitForSelector('.loading', { state: 'detached', timeout: 150000 });
 } catch {
+  failed = true;
   logs.push('[mobile-land] loading overlay still visible');
 }
 await settle(land.page, 30000);
@@ -196,4 +208,8 @@ await land.page.screenshot({ path: path.join(outDir, 'm7-landscape.png') });
 await land.ctx.close();
 
 console.log('LOGS', logs.slice(0, 12).join('\n'));
+if (failed || logs.some((l) => l.startsWith('[pageerror]'))) {
+  console.error('MOBILE SHOT FAIL: 加载失败、手势未生效或页面异常');
+  process.exitCode = 1;
+}
 await browser.close();

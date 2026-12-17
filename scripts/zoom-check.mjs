@@ -2,16 +2,18 @@
 import { chromium } from 'playwright-core';
 import path from 'node:path';
 import fs from 'node:fs';
+import { chromePath, targetUrl } from './browser.mjs';
 
-const CHROME = 'C:/Users/a7818/AppData/Local/ms-playwright/chromium-1228/chrome-win64/chrome.exe';
+const exe = chromePath();
+const url = targetUrl();
 const outDir = path.resolve('screenshots/zoom');
 fs.mkdirSync(outDir, { recursive: true });
 
-const browser = await chromium.launch({ executablePath: CHROME, args: ['--enable-gpu', '--ignore-gpu-blocklist'] });
+const browser = await chromium.launch({ executablePath: exe, args: ['--enable-gpu', '--ignore-gpu-blocklist'] });
 const page = await browser.newPage({ viewport: { width: 1600, height: 800 } });
 const errs = [];
 page.on('pageerror', (e) => errs.push(e.message));
-await page.goto('http://127.0.0.1:4173/', { waitUntil: 'load' });
+await page.goto(url, { waitUntil: 'load' });
 await page.waitForFunction(() => window.__mine && window.__mine.tileStats, null, { timeout: 60000 });
 await page.waitForFunction(() => !document.querySelector('.loading'), null, { timeout: 120000 });
 console.log('BACKEND', await page.evaluate(() => window.__mine.backendLabel || (window.__mine.renderer.backend?.isWebGPUBackend ? 'WebGPU' : 'WebGL2')));
@@ -71,4 +73,10 @@ for (let i = 0; i < 240; i++) {
 await page.waitForTimeout(1200);
 await page.screenshot({ path: path.join(outDir, 'z-back-globe.png') });
 console.log('MAX_HOLES', maxHoles, JSON.stringify(worst), 'SHOTS', shot, 'ERRS', errs.slice(0, 5));
+if (maxHoles > 0 || errs.length > 0) {
+  console.error('RESULT FAIL: 检测到空洞或页面异常');
+  process.exitCode = 1;
+} else {
+  console.log('RESULT PASS');
+}
 await browser.close();

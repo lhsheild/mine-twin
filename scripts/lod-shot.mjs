@@ -1,9 +1,10 @@
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 import path from 'node:path';
+import { chromePath, targetUrl } from './browser.mjs';
 
-const exe = 'C:/Users/a7818/AppData/Local/ms-playwright/chromium-1228/chrome-win64/chrome.exe';
-const url = process.env.SHOT_URL || 'http://127.0.0.1:4173/';
+const exe = chromePath();
+const url = targetUrl();
 const outDir = path.resolve('screenshots/lod');
 fs.mkdirSync(outDir, { recursive: true });
 
@@ -22,9 +23,11 @@ page.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`));
 
 const t0 = Date.now();
 await page.goto(url, { waitUntil: 'load' });
+let loadFailed = false;
 try {
   await page.waitForSelector('.loading', { state: 'detached', timeout: 180000 });
 } catch {
+  loadFailed = true;
   logs.push('[shot] loading overlay still visible');
 }
 console.log('LOAD_MS', Date.now() - t0);
@@ -95,4 +98,8 @@ await page.screenshot({ path: path.join(outDir, 'd-00001700b.png') });
 await report('overview-return');
 
 console.log('LOGS', logs.slice(0, 30).join('\n'));
+if (loadFailed || logs.some((l) => l.startsWith('[pageerror]'))) {
+  console.error('LOD SHOT FAIL: 页面加载超时或存在未捕获异常');
+  process.exitCode = 1;
+}
 await browser.close();

@@ -95,6 +95,18 @@ function flushBatch(): void {
         for (const w of waiters) w.reject(new Error('dem batch failed: ' + key));
       }
     }
+    // 批量接口不可用后，不再调度剩余队列；必须立刻失败并清空所有等待者，避免瓦片任务永久挂起
+    if (batchBroken) {
+      for (const key of batchQueue.splice(0)) {
+        const waiters = batchWaiters.get(key) ?? [];
+        batchWaiters.delete(key);
+        for (const w of waiters) w.reject(new Error('dem batch disabled: ' + key));
+      }
+      batchWaiters.forEach((waiters, key) => {
+        for (const w of waiters) w.reject(new Error('dem batch disabled: ' + key));
+      });
+      batchWaiters.clear();
+    }
   };
   batchInFlight = run().finally(() => {
     batchInFlight = null;
@@ -116,7 +128,7 @@ function fetchDemImage(key: string): Promise<HTMLImageElement> {
       batchWaiters.set(key, list);
     }
     list.push({ resolve, reject });
-    if (batchQueue.length < BATCH_MAX * 3) batchQueue.push(key);
+    if (!batchQueue.includes(key)) batchQueue.push(key);
     scheduleBatch();
   });
 }
@@ -137,7 +149,8 @@ export function getTerrainTile(z: number, x: number, y: number): Promise<HeightG
       })
       .catch((e) => {
         // 不缓存失败结果：删除条目并抛出，由瓦片任务重试，避免把整块地形当成 0 高程
-        terrainCache.delete(key);
+        // 仅在缓存仍指向本次请求时删除，避免误删同 key 后被淘汰/重建的新条目
+        if (terrainCache.get(key) === entry) terrainCache.delete(key);
         throw e;
       }),
   };

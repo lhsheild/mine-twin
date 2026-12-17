@@ -39,16 +39,28 @@ const analysisHint = computed(() => {
   <aside class="left panel" :class="{ open: store.sheet === 'left' }">
     <div class="sheet-bar">
       <span class="sheet-title">控制面板</span>
-      <button class="sheet-close" @click="store.sheet = 'none'">完成</button>
+      <button type="button" class="sheet-close" @click="store.sheet = 'none'">完成</button>
     </div>
     <section class="block">
       <div class="head">视图模式</div>
       <div class="mode-row">
-        <button class="mode" :class="{ active: store.mode === 'solid' }" @click="setMode('solid')">
+        <button
+          type="button"
+          class="mode"
+          :class="{ active: store.mode === 'solid' }"
+          :aria-pressed="store.mode === 'solid'"
+          @click="setMode('solid')"
+        >
           <span class="mode-name">实景模式</span>
           <span class="mode-desc">地表 · 生产现场</span>
         </button>
-        <button class="mode" :class="{ active: store.mode === 'xray' }" @click="setMode('xray')">
+        <button
+          type="button"
+          class="mode"
+          :class="{ active: store.mode === 'xray' }"
+          :aria-pressed="store.mode === 'xray'"
+          @click="setMode('xray')"
+        >
           <span class="mode-name">透视模式</span>
           <span class="mode-desc">地表半透明 · 矿体透视</span>
         </button>
@@ -64,6 +76,8 @@ const analysisHint = computed(() => {
         <input
           class="slider"
           type="range"
+          aria-label="地质剖切位置"
+          :aria-valuetext="cutLabel"
           :min="MIN"
           :max="MAX"
           step="5"
@@ -78,7 +92,7 @@ const analysisHint = computed(() => {
         </div>
       </div>
       <div class="hint">拖动滑块沿东西向剖切矿体，观察剖面品位分布</div>
-      <button v-if="store.cutX < MAX - 0.5" class="link-btn" @click="resetCut">恢复完整矿体</button>
+      <button v-if="store.cutX < MAX - 0.5" type="button" class="link-btn" @click="resetCut">恢复完整矿体</button>
     </section>
 
     <section class="block">
@@ -104,15 +118,19 @@ const analysisHint = computed(() => {
       <div class="head">通视分析 · 监测布点</div>
       <div class="vs-row">
         <button
+          type="button"
           class="vs-btn"
           :class="{ active: store.viewshed.picking || store.viewshed.active }"
+          :aria-pressed="store.viewshed.picking || store.viewshed.active"
           @click="engineApi.toggleViewshed?.()"
         >
           {{ store.viewshed.picking ? '点选观察点…' : store.viewshed.active ? '清除通视' : '通视分析' }}
         </button>
         <button
+          type="button"
           class="vs-btn"
           :class="{ active: store.placement.active }"
+          :aria-pressed="store.placement.active"
           :disabled="store.placement.busy"
           @click="engineApi.togglePlacement?.()"
         >
@@ -157,7 +175,7 @@ const analysisHint = computed(() => {
 
     <section class="block">
       <div class="head">应急演练</div>
-      <button class="danger-btn" @click="engineApi.triggerSlopeSpike?.()">
+      <button type="button" class="danger-btn" @click="engineApi.triggerSlopeSpike?.()">
         模拟边坡位移突增
       </button>
       <div class="hint">向 GNSS-03 注入位移速率突增，触发阈值告警与撤离路线</div>
@@ -188,7 +206,7 @@ const analysisHint = computed(() => {
   width: 286px;
   padding: 6px 16px 14px;
   z-index: 15;
-  max-height: calc(100% - 110px);
+  max-height: calc(100% - 190px);
   overflow-y: auto;
 }
 
@@ -273,7 +291,6 @@ const analysisHint = computed(() => {
   width: 100%;
   height: 4px;
   border-radius: 2px;
-  outline: none;
   background: linear-gradient(
     to right,
     var(--accent) 0%,
@@ -282,6 +299,11 @@ const analysisHint = computed(() => {
     rgba(126, 180, 220, 0.22) 100%
   );
   cursor: pointer;
+}
+
+.slider:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 4px;
 }
 
 .slider::-webkit-slider-thumb {
@@ -367,6 +389,11 @@ const analysisHint = computed(() => {
 
 .toggle input:checked + .sw {
   background: rgba(255, 154, 60, 0.5);
+}
+
+.toggle input:focus-visible + .sw {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
 }
 
 .toggle input:checked + .sw::after {

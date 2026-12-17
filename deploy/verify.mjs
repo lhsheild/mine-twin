@@ -3,14 +3,15 @@
 import { chromium } from 'playwright-core';
 import path from 'node:path';
 import fs from 'node:fs';
+import { chromePath, targetUrl } from '../scripts/browser.mjs';
 
-const URL = process.argv[2] || 'http://127.0.0.1:14173/';
-const CHROME = 'C:/Users/a7818/AppData/Local/ms-playwright/chromium-1228/chrome-win64/chrome.exe';
+const URL = targetUrl(2, 'http://127.0.0.1:14173/');
+const exe = chromePath();
 const outDir = path.resolve('screenshots/deploy');
 fs.mkdirSync(outDir, { recursive: true });
 
 // --no-proxy-server：避免本机系统代理干扰对目标站点的访问（沙箱/公司网络常设 https_proxy）
-const browser = await chromium.launch({ executablePath: CHROME, args: ['--enable-gpu', '--ignore-gpu-blocklist', '--no-proxy-server'] });
+const browser = await chromium.launch({ executablePath: exe, args: ['--enable-gpu', '--ignore-gpu-blocklist', '--no-proxy-server'] });
 // https 自签名证书时忽略证书错误（与用户首次点「继续访问」等效）
 const page = await browser.newPage({ viewport: { width: 1600, height: 800 }, ignoreHTTPSErrors: URL.startsWith('https:') });
 const reqs = { dem: 0, demFail: 0, batch: 0, img: 0, imgFail: 0, external: 0, local: 0 };
@@ -71,7 +72,23 @@ for (let i = 0; i < 260; i++) {
   }
 }
 await page.waitForTimeout(1200);
-console.log('AFTER_ZOOM', JSON.stringify(await probe()), 'MAX_HOLES', maxHoles);
+const finalProbe = await probe();
+console.log('AFTER_ZOOM', JSON.stringify(finalProbe), 'MAX_HOLES', maxHoles);
 await page.screenshot({ path: path.join(outDir, 'zoom-back.png') });
 console.log('REQS', JSON.stringify(reqs), 'ERRS', errs.slice(0, 5));
+const failed =
+  errs.length > 0 ||
+  reqs.dem === 0 ||
+  reqs.demFail > 0 ||
+  reqs.batch > 0 ||
+  reqs.external > 0 ||
+  reqs.imgFail > 0 ||
+  maxHoles > 0 ||
+  finalProbe.holes > 0;
+if (failed) {
+  console.error('VERIFY FAIL: 检查页面错误、同源请求、空洞与外网请求');
+  process.exitCode = 1;
+} else {
+  console.log('VERIFY PASS');
+}
 await browser.close();

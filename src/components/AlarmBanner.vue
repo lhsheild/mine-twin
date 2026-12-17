@@ -4,8 +4,8 @@ import { store } from '../store';
 
 <template>
   <Transition name="banner">
-    <div v-if="store.alarm" class="banner">
-      <div class="icon">!</div>
+    <div v-if="store.alarm" class="banner" role="alert" aria-live="assertive" aria-atomic="true">
+      <div class="icon" aria-hidden="true">!</div>
       <div class="body">
         <div class="title">边坡位移预警 · {{ store.alarm.name }}</div>
         <div class="msg">{{ store.alarm.message }}</div>
@@ -92,6 +92,12 @@ import { store } from '../store';
 .banner-leave-to {
   opacity: 0;
   transform: translateX(-50%) translateY(-8px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .banner {
+    animation: none;
+  }
 }
 
 @media (max-width: 900px) {

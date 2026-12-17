@@ -82,6 +82,8 @@ interface TileNode {
   tz: number;
   tx: number;
   ty: number;
+  /** buildTile 时每个网格顶点最终高度（与 GPU 网格完全一致，供贴地采样直接插值） */
+  heights: Float32Array | null;
 }
 
 const ROOT_Z = 2;
@@ -284,6 +286,7 @@ export class TileLayer {
       tz: 0,
       tx: 0,
       ty: 0,
+      heights: null,
     };
     this.nodes.set(key, node);
     return node;
@@ -539,6 +542,7 @@ export class TileLayer {
     const pos = new Float32Array(n * n * 3);
     const uvs = new Float32Array(n * n * 2);
     const cols = new Float32Array(n * n * 3);
+    const heights = new Float32Array(n * n);
     const idx = new Uint32Array(seg * seg * 6);
 
     const localC = lonLatToLocal(node.lonC, node.latC);
@@ -585,6 +589,7 @@ export class TileLayer {
         cols[k * 3] = r;
         cols[k * 3 + 1] = g;
         cols[k * 3 + 2] = b;
+        heights[k] = h;
       }
     }
     let p = 0;
@@ -637,6 +642,7 @@ export class TileLayer {
     node.tz = tz;
     node.tx = tx;
     node.ty = ty;
+    node.heights = heights;
     node.state = 'ready';
     node.fade = 0;
     node.lastUsed = this.time;
@@ -657,6 +663,7 @@ export class TileLayer {
       node.tex = null;
     }
     node.alpha = null;
+    node.heights = null;
     node.state = 'idle';
     node.fade = 0;
     this.shownSet.delete(node);
@@ -799,10 +806,24 @@ export class TileLayer {
     const j = Math.floor(fy);
     const u = fx - i;
     const v = fy - j;
-    const ha = this.vertexHeight(node, i, j);
-    const hb = this.vertexHeight(node, i + 1, j);
-    const hc = this.vertexHeight(node, i, j + 1);
-    const hd = this.vertexHeight(node, i + 1, j + 1);
+    const heights = node.heights;
+    let ha: number;
+    let hb: number;
+    let hc: number;
+    let hd: number;
+    if (heights) {
+      const n = seg + 1;
+      const o = j * n + i;
+      ha = heights[o];
+      hb = heights[o + 1];
+      hc = heights[o + n];
+      hd = heights[o + n + 1];
+    } else {
+      ha = this.vertexHeight(node, i, j);
+      hb = this.vertexHeight(node, i + 1, j);
+      hc = this.vertexHeight(node, i, j + 1);
+      hd = this.vertexHeight(node, i + 1, j + 1);
+    }
     if (u + v <= 1) return ha + (hb - ha) * u + (hc - ha) * v;
     return hd + (hc - hd) * (1 - u) + (hb - hd) * (1 - v);
   }

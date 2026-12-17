@@ -78,3 +78,4 @@ async function worker() {
 
 await Promise.all(Array.from({ length: CONCURRENCY }, worker));
 console.log(`DEM tiles: total=${jobs.length} downloaded=${ok} skipped=${skip} failed=${fail} in ${((Date.now() - t0) / 1000).toFixed(1)}s -> ${OUT}`);
+if (fail > 0) process.exitCode = 1;

@@ -1,8 +1,12 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, nextTick, ref, watch } from 'vue';
 import { store, engineApi } from '../store';
 
 const b = computed(() => store.selectedBorehole);
+const closeBtn = ref<HTMLButtonElement | null>(null);
+watch(b, (v, old) => {
+  if (v && !old) nextTick(() => closeBtn.value?.focus());
+});
 const COL_H = 132;
 const CHART_W = 200;
 
@@ -61,7 +65,7 @@ const chart = computed(() => {
         <span class="bh-id num">{{ b.id }}</span>
         <span class="bh-sub">钻孔柱状 · 合成数据</span>
       </div>
-      <button class="bh-close" title="关闭" aria-label="关闭" @click="engineApi.clearBorehole?.()">×</button>
+      <button ref="closeBtn" type="button" class="bh-close" title="关闭" aria-label="关闭" @click="engineApi.clearBorehole?.()">×</button>
     </div>
 
     <div class="bh-kpis">
@@ -140,7 +144,7 @@ const chart = computed(() => {
 
     <div class="bh-foot">
       <span class="bh-pos num">孔口 ({{ b.x.toFixed(0) }}, {{ b.z.toFixed(0) }}) m · 矿层埋深 {{ b.oreFrom.toFixed(0) }}–{{ b.oreTo.toFixed(0) }} m</span>
-      <button class="bh-locate" @click="engineApi.focusBorehole?.(b.index)">定位该孔</button>
+      <button type="button" class="bh-locate" @click="engineApi.focusBorehole?.(b.index)">定位该孔</button>
     </div>
   </div>
 </template>
@@ -183,17 +187,19 @@ const chart = computed(() => {
 }
 
 .bh-close {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
   color: var(--text-2);
-  font-size: 18px;
+  font-size: 20px;
   line-height: 1;
 }
 
-.bh-close:hover {
-  background: rgba(126, 180, 220, 0.14);
-  color: var(--text);
+@media (hover: hover) {
+  .bh-close:hover {
+    background: rgba(126, 180, 220, 0.14);
+    color: var(--text);
+  }
 }
 
 .bh-kpis {
@@ -359,8 +365,17 @@ const chart = computed(() => {
   background: rgba(95, 211, 255, 0.08);
 }
 
-.bh-locate:hover {
-  background: rgba(95, 211, 255, 0.18);
+@media (hover: hover) {
+  .bh-locate:hover {
+    background: rgba(95, 211, 255, 0.18);
+  }
+}
+
+@media (max-width: 900px) {
+  .bh-close {
+    width: 40px;
+    height: 40px;
+  }
 }
 
 @media (max-width: 1100px) {

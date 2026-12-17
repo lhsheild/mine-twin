@@ -48,6 +48,8 @@ export const store = reactive({
 
   /** 视图：地球 / 矿区 */
   view: 'site' as 'site' | 'globe',
+  /** 矿区子视图（顶栏高亮用；地球视图由 view 表达） */
+  currentView: 'overview' as 'overview' | 'pit' | 'plant' | 'pond',
 
   loading: {
     active: true,

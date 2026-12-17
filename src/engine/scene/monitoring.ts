@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { SITE } from '../config';
 import { sampleHeight, type TerrainData } from '../terrain/heightfield';
-import type { Simulator, SensorStatus } from '../sim/simulator';
+import type { SensorState, Simulator, SensorStatus } from '../sim/simulator';
 
 const STATUS_COLOR: Record<SensorStatus, number> = {
   ok: 0x36c26b,
@@ -16,6 +16,8 @@ export interface MonitoringSystem {
 
 interface SensorVisual {
   id: string;
+  sensor: SensorState;
+  lastStatus: SensorStatus;
   head: THREE.MeshStandardNodeMaterial;
   ring: THREE.Mesh;
   ringMat: THREE.MeshBasicNodeMaterial;
@@ -84,7 +86,7 @@ export function createMonitoring(terrain: TerrainData, sim: Simulator): Monitori
     g.add(ring);
 
     group.add(g);
-    visuals.push({ id: s.id, head: headMat, ring, ringMat });
+    visuals.push({ id: s.id, sensor: s, lastStatus: s.status, head: headMat, ring, ringMat });
   }
 
   // 撤离路线：坑底 → 螺旋上行 → 东帮运输道 → 办公区集合点
@@ -123,17 +125,20 @@ export function createMonitoring(terrain: TerrainData, sim: Simulator): Monitori
 
   const update = (time: number) => {
     for (const v of visuals) {
-      const s = sim.sensors.find((x) => x.id === v.id);
-      if (!s) continue;
-      const c = STATUS_COLOR[s.status];
-      v.head.color.setHex(c);
-      v.head.emissive.setHex(c);
-      const danger = s.status === 'danger';
+      // Simulator 原地更新同一批 SensorState，直接持引用即可，避免每帧 find 闭包与重复写颜色
+      const status = v.sensor.status;
+      if (status !== v.lastStatus) {
+        v.lastStatus = status;
+        const c = STATUS_COLOR[status];
+        v.head.color.setHex(c);
+        v.head.emissive.setHex(c);
+      }
+      const danger = status === 'danger';
       v.ring.visible = danger;
       if (danger) {
-        const k = 1 + 0.28 * Math.sin(time * 5.5);
-        v.ring.scale.setScalar(k);
-        v.ringMat.opacity = 0.55 + 0.3 * Math.sin(time * 5.5);
+        const pulse = Math.sin(time * 5.5);
+        v.ring.scale.setScalar(1 + 0.28 * pulse);
+        v.ringMat.opacity = 0.55 + 0.3 * pulse;
       }
     }
 

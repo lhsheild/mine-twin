@@ -202,8 +202,30 @@ class GpuViewshed {
   private obsX = uniform(0);
   private obsZ = uniform(0);
   private obsH = uniform(0);
+  private tail: Promise<void> = Promise.resolve();
+  private disposed = false;
 
   constructor(private grid: HeightGrid) {}
+
+  /** 串行化 GPU compute：复用的 uniform / 结果缓冲不能被并发请求覆盖 */
+  run(renderer: THREE.WebGPURenderer, obs: AnalysisPoint): Promise<Float32Array> {
+    const task = this.tail.then(() => this.runNow(renderer, obs));
+    this.tail = task.then(
+      () => undefined,
+      () => undefined,
+    );
+    return task;
+  }
+
+  dispose(): void {
+    this.disposed = true;
+    (this.heightsBuf as { dispose?: () => void } | null)?.dispose?.();
+    (this.resultBuf as { dispose?: () => void } | null)?.dispose?.();
+    this.heightsBuf = null;
+    this.resultBuf = null;
+    this.kernel = null;
+    this.built = false;
+  }
 
   private build(): void {
     if (this.built) return;
@@ -268,12 +290,14 @@ class GpuViewshed {
     this.built = true;
   }
 
-  async run(renderer: THREE.WebGPURenderer, obs: AnalysisPoint): Promise<Float32Array> {
+  private async runNow(renderer: THREE.WebGPURenderer, obs: AnalysisPoint): Promise<Float32Array> {
+    if (this.disposed) throw new Error('analysis disposed');
     this.build();
     this.obsX.value = obs.x;
     this.obsZ.value = obs.z;
     this.obsH.value = this.grid.heightAt(obs.x, obs.z) + EYE_HEIGHT;
     await renderer.computeAsync(this.kernel);
+    if (this.disposed) throw new Error('analysis disposed');
     const ab = (await renderer.getArrayBufferAsync(this.resultBuf.value)) as ArrayBuffer;
     return new Float32Array(ab.slice(0));
   }
@@ -290,6 +314,9 @@ export function createAnalysis(terrain: TerrainData, renderer: THREE.WebGPURende
   const fine = new HeightGrid(terrain, N_FINE);
   const gpuFine = new GpuViewshed(fine);
   let forceCPU = false;
+  let disposed = false;
+  let viewSeq = 0;
+  let placementSeq = 0;
 
   const isWebGPU = () => !forceCPU && !!(renderer.backend as { isWebGPUBackend?: boolean })?.isWebGPUBackend;
 
@@ -497,6 +524,7 @@ export function createAnalysis(terrain: TerrainData, renderer: THREE.WebGPURende
   };
 
   const clearViewshed = () => {
+    viewSeq++;
     lastObserver = null;
     lastTarget = null;
     lastMask = null;
@@ -506,7 +534,7 @@ export function createAnalysis(terrain: TerrainData, renderer: THREE.WebGPURende
     overlay.visible = false;
   };
 
-  const clearPlacement = () => {
+  const clearPlacementVisuals = () => {
     placeGroup.visible = false;
     while (placeGroup.children.length) {
       const c = placeGroup.children.pop()!;
@@ -516,6 +544,10 @@ export function createAnalysis(terrain: TerrainData, renderer: THREE.WebGPURende
         m.dispose();
       }
     }
+  };
+  const clearPlacement = () => {
+    placementSeq++;
+    clearPlacementVisuals();
   };
 
   const computeViewshedMask = async (obs: AnalysisPoint): Promise<{ mask: Float32Array; ms: number; backend: 'WebGPU' | 'CPU' }> => {
@@ -545,6 +577,7 @@ export function createAnalysis(terrain: TerrainData, renderer: THREE.WebGPURende
       clearViewshed();
       return null;
     }
+    const seq = ++viewSeq;
     lastObserver = p;
     lastTarget = null;
     positionObserver(p);
@@ -553,8 +586,8 @@ export function createAnalysis(terrain: TerrainData, renderer: THREE.WebGPURende
     beam.visible = false;
 
     const { mask, ms, backend } = await computeViewshedMask(p);
-    // 异步期间观察点可能被清除/替换
-    if (!lastObserver || lastObserver.x !== p.x || lastObserver.z !== p.z) return null;
+    // 异步期间观察点可能被清除/替换，或分析系统已销毁
+    if (disposed || seq !== viewSeq || !lastObserver || lastObserver.x !== p.x || lastObserver.z !== p.z) return null;
     lastMask = mask;
     lastBackend = backend;
     let visible = 0;
@@ -607,6 +640,7 @@ export function createAnalysis(terrain: TerrainData, renderer: THREE.WebGPURende
 
   const computePlacement = async (count = DEFAULT_K): Promise<PlacementResult> => {
     const t0 = performance.now();
+    const seq = ++placementSeq;
     const n = fine.N;
     const cell = fine.cell;
     const { pit } = SITE;
@@ -659,11 +693,23 @@ export function createAnalysis(terrain: TerrainData, renderer: THREE.WebGPURende
       return m;
     };
 
+    const cancelledPlacement = (): PlacementResult => ({
+      station: null,
+      stationCoverage: 0,
+      points: [],
+      coverage: 0,
+      slopeCells: slopeCount,
+      ms: +(performance.now() - t0).toFixed(1),
+      backend,
+    });
+
     let station: AnalysisPoint | null = null;
     let stationMask: Float32Array | null = null;
     let stationVisible = 0;
     for (const cand of rim) {
+      if (disposed || seq !== placementSeq) return cancelledPlacement();
       const m = await runMask(cand);
+      if (disposed || seq !== placementSeq) return cancelledPlacement();
       let vis = 0;
       for (let ti = 0; ti < slopeCount; ti++) if (m[sIdx[ti]] >= 0.5) vis++;
       if (vis > stationVisible) {
@@ -672,6 +718,7 @@ export function createAnalysis(terrain: TerrainData, renderer: THREE.WebGPURende
         stationMask = m;
       }
     }
+    if (disposed || seq !== placementSeq) return cancelledPlacement();
 
     // 监测点候选：边坡上每 2 格取一个（≈ 44 m 间距），且与观测站通视
     const monCands: AnalysisPoint[] = [];
@@ -730,7 +777,8 @@ export function createAnalysis(terrain: TerrainData, renderer: THREE.WebGPURende
     }
 
     // 绘制标记：观测站（紫色，标「站」）+ 监测点（青色编号 1..K）
-    clearPlacement();
+    if (disposed || seq !== placementSeq) return cancelledPlacement();
+    clearPlacementVisuals();
     if (station) {
       const g = new THREE.Group();
       const pole = new THREE.Mesh(poleGeo, stationMat);
@@ -783,10 +831,26 @@ export function createAnalysis(terrain: TerrainData, renderer: THREE.WebGPURende
       forceCPU = v;
     },
     dispose() {
+      disposed = true;
+      viewSeq++;
+      placementSeq++;
       clearViewshed();
-      clearPlacement();
+      clearPlacementVisuals();
+      gpuFine.dispose();
       overlayGeo.dispose();
       overlayTex.dispose();
+      poleGeo.dispose();
+      ringGeo.dispose();
+      beamGeo.dispose();
+      dotGeo.dispose();
+      placeGeo.dispose();
+      placeRingGeo.dispose();
+      obsMat.dispose();
+      tgtMat.dispose();
+      beamVisMat.dispose();
+      beamBlkMat.dispose();
+      placeMat.dispose();
+      stationMat.dispose();
       parent.remove(group);
     },
   };

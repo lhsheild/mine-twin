@@ -140,7 +140,7 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
 
   // 后台预热中间层级共用的粗 DEM（z9 覆盖 ±144 km、z10 覆盖 ±72 km），
   // 从地球缩放到矿区时中间层级不再等待高程请求
-  window.setTimeout(() => {
+  const prefetchTimer = window.setTimeout(() => {
     const a9 = lonLatToTileF(ANCHOR.lon, ANCHOR.lat, 9);
     const a10 = lonLatToTileF(ANCHOR.lon, ANCHOR.lat, 10);
     prefetchTerrain(9, Math.floor(a9.x) - 2, Math.floor(a9.y) - 2, Math.floor(a9.x) + 2, Math.floor(a9.y) + 2);
@@ -222,6 +222,9 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
 
   // ---------- 相机飞行（Cesium 式平滑过渡） ----------
   let flight: Flight | null = null;
+  const onControlsStart = () => {
+    flight = null;
+  };
   const idQ = new THREE.Quaternion();
   const tmpQ = new THREE.Quaternion();
   const tmpDir = new THREE.Vector3();
@@ -252,9 +255,7 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
     if (flight.t >= 1) flight = null;
   };
 
-  controls.addEventListener('start', () => {
-    flight = null;
-  });
+  controls.addEventListener('start', onControlsStart);
 
   const focusView = (name: FocusName) => {
     if (name === 'globe') {
@@ -322,15 +323,25 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
     return { x: hit.x, z: hit.z, h: hit.y };
   };
 
+  let viewSeq = 0;
+  let placementSeq = 0;
+  let disposed = false;
+
   const runViewshedAt = async (pt: AnalysisPoint) => {
+    const seq = ++viewSeq;
     store.viewshed.busy = true;
     store.viewshed.observer = { ...pt };
     store.viewshed.target = null;
     store.viewshed.los = '';
     store.viewshed.losDist = 0;
     store.viewshed.hint = '通视计算中…';
-    const res = await analysis.setObserver(pt);
-    store.viewshed.busy = false;
+    let res: Awaited<ReturnType<typeof analysis.setObserver>> = null;
+    try {
+      res = await analysis.setObserver(pt);
+    } finally {
+      if (!disposed && seq === viewSeq) store.viewshed.busy = false;
+    }
+    if (disposed || seq !== viewSeq) return;
     if (!res) return;
     store.viewshed.active = true;
     store.viewshed.coverage = +(res.coverage * 100).toFixed(1);
@@ -342,6 +353,7 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
   };
 
   const clearViewshedState = () => {
+    viewSeq++;
     store.viewshed.active = false;
     store.viewshed.picking = false;
     store.viewshed.busy = false;
@@ -354,6 +366,7 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
     analysis.clearViewshed();
   };
   const clearPlacementState = () => {
+    placementSeq++;
     store.placement.active = false;
     store.placement.busy = false;
     store.placement.station = null;
@@ -382,20 +395,42 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
       clearPlacementState();
       return;
     }
+    const seq = ++placementSeq;
     store.placement.busy = true;
     store.placement.hint = '布点计算中…';
-    void analysis.computePlacement().then((res) => {
-      store.placement.busy = false;
-      store.placement.active = res.points.length > 0;
-      store.placement.station = res.station ? { x: +res.station.x.toFixed(1), z: +res.station.z.toFixed(1), h: +res.station.h.toFixed(1) } : null;
-      store.placement.stationCoverage = +(res.stationCoverage * 100).toFixed(1);
-      store.placement.points = res.points.map((p) => ({ x: +p.x.toFixed(1), z: +p.z.toFixed(1), h: +p.h.toFixed(1), gain: p.gain }));
-      store.placement.coverage = +(res.coverage * 100).toFixed(1);
-      store.placement.slopeCells = res.slopeCells;
-      store.placement.computeMs = +res.ms.toFixed(1);
-      store.placement.backend = res.backend;
-      store.placement.hint = `观测站可通视 ${store.placement.stationCoverage}% 边坡；选出 ${res.points.length} 个通视监测点`;
-    });
+    void analysis
+      .computePlacement()
+      .then((res) => {
+        if (disposed || seq !== placementSeq) return;
+        store.placement.busy = false;
+        store.placement.active = res.points.length > 0;
+        store.placement.station = res.station
+          ? { x: +res.station.x.toFixed(1), z: +res.station.z.toFixed(1), h: +res.station.h.toFixed(1) }
+          : null;
+        store.placement.stationCoverage = +(res.stationCoverage * 100).toFixed(1);
+        store.placement.points = res.points.map((p) => ({ x: +p.x.toFixed(1), z: +p.z.toFixed(1), h: +p.h.toFixed(1), gain: p.gain }));
+        store.placement.coverage = +(res.coverage * 100).toFixed(1);
+        store.placement.slopeCells = res.slopeCells;
+        store.placement.computeMs = +res.ms.toFixed(1);
+        store.placement.backend = res.backend;
+        store.placement.hint = `观测站可通视 ${store.placement.stationCoverage}% 边坡；选出 ${res.points.length} 个通视监测点`;
+      })
+      .catch((e) => {
+        if (disposed || seq !== placementSeq) return;
+        console.warn('[MineTwin] 自动布点失败', e);
+        store.placement.busy = false;
+        store.placement.hint = '布点计算失败，请重试';
+      });
+  };
+
+  // 记录本引擎注册的命令闭包，销毁时仅清空仍指向本引擎的项，避免旧引擎回调误操作新引擎
+  const ownApi = {
+    triggerSlopeSpike: engineApi.triggerSlopeSpike,
+    focusView: engineApi.focusView,
+    focusBorehole: engineApi.focusBorehole,
+    clearBorehole: engineApi.clearBorehole,
+    toggleViewshed: engineApi.toggleViewshed,
+    togglePlacement: engineApi.togglePlacement,
   };
 
   // 点击/轻触落在孔口 18 px 内即选中最近钻孔（钻孔柱只有 3 m 宽，精确射线拾取在远景几乎点不中）
@@ -508,6 +543,7 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
   let syncAcc = 0;
   let elapsed = 0;
   let initialDone = false;
+  let viewH = container.clientHeight;
 
   const syncStore = (rawDt: number) => {
     frames++;
@@ -549,7 +585,7 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
 
     // 球面四叉树瓦片：按视距与视锥按需加载/渲染
     layer.setFogFar(env.fog.far);
-    layer.update(camera, container.clientHeight, dt, time);
+    layer.update(camera, viewH, dt, time);
 
     // 动态近/远裁剪面：全程保持固定 near/far 比，保证任意缩放级别的深度精度
     const near = Math.max(0.5, d * 0.0015);
@@ -605,6 +641,7 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
     const w = container.clientWidth;
     const h = container.clientHeight;
     if (w === 0 || h === 0) return;
+    viewH = h;
     const aspect = w / h;
     camera.aspect = aspect;
     camera.fov = fovForAspect(aspect);
@@ -619,7 +656,7 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
   window.addEventListener('resize', onResize);
 
   // 调试句柄（控制台/自动化测试用）
-  (window as any).__mine = {
+  const debugHandle = {
     THREE,
     TSL,
     scene,
@@ -654,15 +691,21 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
       controls.update();
     },
   };
+  (window as any).__mine = debugHandle;
 
   return {
     dispose() {
+      disposed = true;
+      viewSeq++;
+      placementSeq++;
+      window.clearTimeout(prefetchTimer);
       ro.disconnect();
       window.removeEventListener('orientationchange', onResize);
       window.removeEventListener('resize', onResize);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       renderer.setAnimationLoop(null);
+      controls.removeEventListener('start', onControlsStart);
       controls.dispose();
       layer.dispose();
       // 释放场景内几何/材质/纹理（切换渲染后端会整体重建引擎，避免显存随切换次数累积）
@@ -685,6 +728,15 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
           mat.dispose?.();
         }
       });
+      analysis.dispose();
+      volume.tex.dispose();
+      if ((window as any).__mine === debugHandle) delete (window as any).__mine;
+      if (engineApi.triggerSlopeSpike === ownApi.triggerSlopeSpike) engineApi.triggerSlopeSpike = null;
+      if (engineApi.focusView === ownApi.focusView) engineApi.focusView = null;
+      if (engineApi.focusBorehole === ownApi.focusBorehole) engineApi.focusBorehole = null;
+      if (engineApi.clearBorehole === ownApi.clearBorehole) engineApi.clearBorehole = null;
+      if (engineApi.toggleViewshed === ownApi.toggleViewshed) engineApi.toggleViewshed = null;
+      if (engineApi.togglePlacement === ownApi.togglePlacement) engineApi.togglePlacement = null;
       renderer.dispose();
       renderer.domElement.remove();
     },

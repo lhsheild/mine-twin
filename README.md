@@ -79,7 +79,7 @@ node scripts/fetch-dom.mjs  # 下载演示所需天地图影像/注记瓦片到 
 
 ## 部署（静态站点 + nginx 本地 DEM / DOM 瓦片）
 
-`deploy/` 提供一套可直接复用的部署方案：静态站点放在 `/var/www/mine-twin/`，DEM 与 DOM 瓦片下载到本地由 nginx 托管（DEM 缺失时回源 S3 并缓存），前端用 `VITE_DEM_BATCH=0 VITE_DOM_BASE=/dom` 构建后直接请求同源 `/dem/`、`/dom/`，**整个站点不依赖任何外网**（天地图 key 只在下载瓦片时本地用）。部署脚本还会自动配置 **HTTPS**（自签名证书，SAN 为服务器 IP）并用 nginx `stream ssl_preread` 在已映射的 80 端口上同时承接 `http://` 与 `https://`——通过 `https://` 访问时站点处于安全上下文，浏览器会开放 WebGPU；如需发给别人直接打开（无证书警告），可用 `deploy/setup-duckdns-https.sh` 配 DuckDNS 免费子域名 + Let's Encrypt DNS-01 受信任证书。步骤、nginx 配置（`deploy/nginx-mine-twin.conf`、`nginx-mine-twin-locations.inc`、`nginx-mine-twin-stream.conf`）、部署脚本（`deploy/deploy.py`，服务器地址/密码全部走环境变量）与验证脚本（`deploy/verify.mjs`、`deploy/tunnel.py`）见 [deploy/README.md](deploy/README.md)。
+`deploy/` 提供一套可直接复用的部署方案：静态站点放在 `/var/www/mine-twin/`，DEM 与 DOM 瓦片下载到本地由 nginx 托管（DEM 缺失时回源 S3 并缓存），前端用 `VITE_DEM_BATCH=0 VITE_DOM_BASE=/dom` 构建后直接请求同源 `/dem/`、`/dom/`，**整个站点不依赖任何外网**（天地图 key 只在下载瓦片时本地用）。部署脚本还会自动配置 **HTTPS**（自签名证书，SAN 为服务器 IP，nginx 直接在 80 端口终止 TLS）——通过 `https://` 访问时站点处于安全上下文，浏览器会开放 WebGPU；如需发给别人直接打开（无证书警告），可用 `deploy/setup-duckdns-https.sh` 或 `deploy/setup-dynv6-https.sh` 配免费子域名 + Let's Encrypt DNS-01 受信任证书。步骤、nginx 配置（`deploy/nginx-mine-twin.conf`、`nginx-mine-twin-locations.inc`；`nginx-mine-twin-stream.conf` 为已废弃的历史分流方案参考）、部署脚本（`deploy/deploy.py`，服务器地址/密码全部走环境变量）与验证脚本（`deploy/verify.mjs`，失败非零退出；`deploy/tunnel.py`、`deploy/ssh.py`）见 [deploy/README.md](deploy/README.md)。
 
 ## 目录结构
 
@@ -113,10 +113,13 @@ src/
     sim/simulator.ts       # 实时数据模拟器（传感器/事件/告警）
 scripts/shot.mjs           # Playwright 无头截图（冒烟）
 scripts/lod-shot.mjs       # Playwright 逐级缩放截图（LOD 过渡检查）
+scripts/mobile-shot.mjs    # Playwright 移动端模拟（触屏手势 / 抽屉 / 横屏）
 scripts/zoom-check.mjs     # Playwright 真 GPU 连续缩放检查（逐帧断言无「无已就绪祖先」的叶子）
 scripts/truck-check.mjs    # Playwright 真 GPU 矿车贴地检查（六轮轮底 vs 渲染地表误差）
+scripts/browser.mjs        # 截图脚本公共工具（CHROME_PATH / Playwright Chromium / SHOT_URL）
 scripts/fetch-dem.mjs      # 下载 Terrarium DEM 瓦片到 deploy/dem/（部署用）
 scripts/fetch-dom.mjs      # 下载天地图 img_w/cia_w 瓦片到 deploy/dom/（离线/内网部署用）
+deploy/                    # nginx 配置、deploy.py、verify.mjs、tunnel.py、ssh.py、HTTPS 脚本
 docs/00-concept.md         # 项目构思、架构、踩坑记录、演示脚本
 ```
 

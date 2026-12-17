@@ -8,7 +8,7 @@ const statusText: Record<string, string> = { ok: '正常', warn: '关注', dange
   <aside class="right" :class="{ open: store.sheet === 'right' }">
     <div class="sheet-bar">
       <span class="sheet-title">监测与事件</span>
-      <button class="sheet-close" @click="store.sheet = 'none'">完成</button>
+      <button type="button" class="sheet-close" @click="store.sheet = 'none'">完成</button>
     </div>
     <section class="panel box">
       <div class="head">
