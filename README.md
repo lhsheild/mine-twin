@@ -79,7 +79,7 @@ node scripts/fetch-dom.mjs  # 下载演示所需天地图影像/注记瓦片到 
 
 ## 部署（静态站点 + nginx 本地 DEM / DOM 瓦片）
 
-`deploy/` 提供一套可直接复用的部署方案：静态站点放在 `/var/www/mine-twin/`，DEM 与 DOM 瓦片下载到本地由 nginx 托管（DEM 缺失时回源 S3 并缓存），前端用 `VITE_DEM_BATCH=0 VITE_DOM_BASE=/dom` 构建后直接请求同源 `/dem/`、`/dom/`，**整个站点不依赖任何外网**（天地图 key 只在下载瓦片时本地用）。部署脚本还会自动配置 **HTTPS**（自签名证书，SAN 为服务器 IP）并用 nginx `stream ssl_preread` 在已映射的 80 端口上同时承接 `http://` 与 `https://`——通过 `https://` 访问时站点处于安全上下文，浏览器会开放 WebGPU。步骤、nginx 配置（`deploy/nginx-mine-twin.conf`、`nginx-mine-twin-locations.inc`、`nginx-mine-twin-stream.conf`）、部署脚本（`deploy/deploy.py`，服务器地址/密码全部走环境变量）与验证脚本（`deploy/verify.mjs`、`deploy/tunnel.py`）见 [deploy/README.md](deploy/README.md)。
+`deploy/` 提供一套可直接复用的部署方案：静态站点放在 `/var/www/mine-twin/`，DEM 与 DOM 瓦片下载到本地由 nginx 托管（DEM 缺失时回源 S3 并缓存），前端用 `VITE_DEM_BATCH=0 VITE_DOM_BASE=/dom` 构建后直接请求同源 `/dem/`、`/dom/`，**整个站点不依赖任何外网**（天地图 key 只在下载瓦片时本地用）。部署脚本还会自动配置 **HTTPS**（自签名证书，SAN 为服务器 IP）并用 nginx `stream ssl_preread` 在已映射的 80 端口上同时承接 `http://` 与 `https://`——通过 `https://` 访问时站点处于安全上下文，浏览器会开放 WebGPU；如需发给别人直接打开（无证书警告），可用 `deploy/setup-duckdns-https.sh` 配 DuckDNS 免费子域名 + Let's Encrypt DNS-01 受信任证书。步骤、nginx 配置（`deploy/nginx-mine-twin.conf`、`nginx-mine-twin-locations.inc`、`nginx-mine-twin-stream.conf`）、部署脚本（`deploy/deploy.py`，服务器地址/密码全部走环境变量）与验证脚本（`deploy/verify.mjs`、`deploy/tunnel.py`）见 [deploy/README.md](deploy/README.md)。
 
 ## 目录结构
 

@@ -87,6 +87,28 @@ node deploy/verify.mjs https://<host>:<port>/
 # 期望：BACKEND WebGPU（真 GPU 浏览器），REQS 全部同源、ERRS []
 ```
 
+## 域名 + 受信任证书（DuckDNS 免费子域名 + Let's Encrypt DNS-01）
+
+没有自有域名、且公网端口只能映射一个到内网 80（无法映射 443，因此 Let's Encrypt 的 HTTP-01 / TLS-ALPN-01 都用不了）时，用 **DuckDNS 免费子域名 + DNS-01 验证**：
+
+1. 到 https://www.duckdns.org/ 登录并创建一个子域名（如 `lhmine` → `lhmine.duckdns.org`），拿到页面顶部的 **token**。
+2. 在服务器上执行（脚本会设置 A 记录、用 certbot `--manual` DNS-01 hooks 签发证书、写域名 server block、装续期 reload 钩子）：
+
+```bash
+bash deploy/setup-duckdns-https.sh <subdomain> <duckdns-token> <公网入口IP>
+```
+
+脚本做的事：
+- `https://www.duckdns.org/update?...&ip=<公网IP>` 把子域名 A 记录指向公网入口 IP（注意是入口 IP，如网关 IP，不是服务器 `ifconfig.me` 出口 IP）；
+- 写 `/etc/letsencrypt/duckdns/{auth,cleanup}.sh`：auth hook 用 DuckDNS 的 `&txt=` 接口写 `_acme-challenge.<domain>` 的 TXT 并轮询 dig 等传播；cleanup 不执行 `clear=true`（它会连 A 记录一起清掉）；
+- `certbot certonly --manual --preferred-challenges dns --manual-auth-hook ... --manual-cleanup-hook ...` 签发到 `/etc/letsencrypt/live/<domain>/`；
+- 写 `/etc/nginx/conf.d/mine-twin-domain.conf`（`server_name <domain>`，443/8443 用 LE 证书，SNI 命中域名走 LE、IP 直连仍走默认自签名证书），`nginx -t && reload`；
+- `/etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh` 让续期后自动 reload；`certbot.timer` 负责续期（`certbot renew --dry-run` 可验证）。
+
+访问地址：`https://<subdomain>.duckdns.org:<公网端口>/`（例如 `https://lhmine.duckdns.org:10028/`）。证书是 Let's Encrypt 受信任证书，浏览器直接打开无警告，且处于安全上下文 → 默认使用 WebGPU。`http://<subdomain>.duckdns.org:<公网端口>/` 同端口仍可用（WebGL2 回退）。
+
+> 注意：DuckDNS 子域名属于公共后缀下的共享域名，演示用途足够；正式对外服务建议用自有域名 + 同样的 DNS-01/HTTP-01 流程签发证书。
+
 ## 注意
 
 - 服务器地址、端口、密码只在环境变量里传入（`MINE_SSH_HOST` / `MINE_SSH_PORT` / `MINE_SSH_USER` / `MINE_SSH_PASS`），不写入仓库。
