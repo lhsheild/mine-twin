@@ -26,6 +26,13 @@ function setMode(m: 'solid' | 'xray') {
 function resetCut() {
   store.cutX = MAX;
 }
+
+const analysisHint = computed(() => {
+  const v = store.viewshed;
+  if (v.picking || v.active || v.busy) return v.hint;
+  if (store.placement.active || store.placement.busy) return store.placement.hint;
+  return v.hint;
+});
 </script>
 
 <template>
@@ -91,6 +98,61 @@ function resetCut() {
         <input type="checkbox" v-model="store.showSensors" />
         <span class="sw"></span>
       </label>
+    </section>
+
+    <section class="block">
+      <div class="head">通视分析 · 监测布点</div>
+      <div class="vs-row">
+        <button
+          class="vs-btn"
+          :class="{ active: store.viewshed.picking || store.viewshed.active }"
+          @click="engineApi.toggleViewshed?.()"
+        >
+          {{ store.viewshed.picking ? '点选观察点…' : store.viewshed.active ? '清除通视' : '通视分析' }}
+        </button>
+        <button
+          class="vs-btn"
+          :class="{ active: store.placement.active }"
+          :disabled="store.placement.busy"
+          @click="engineApi.togglePlacement?.()"
+        >
+          {{ store.placement.busy ? '布点中…' : store.placement.active ? '清除布点' : '自动布点' }}
+        </button>
+      </div>
+      <div v-if="store.viewshed.active || store.viewshed.busy" class="vs-result">
+        <div class="vs-line">
+          <span class="k">可视域</span>
+          <span v-if="store.viewshed.observer" class="num">
+            ({{ store.viewshed.observer.x.toFixed(0) }}, {{ store.viewshed.observer.z.toFixed(0) }})
+          </span>
+        </div>
+        <div v-if="store.viewshed.active" class="vs-metrics">
+          <span>可视 <b class="num">{{ store.viewshed.coverage }}%</b></span>
+          <span><b class="num">{{ store.viewshed.computeMs }}</b> ms</span>
+          <span class="tag">{{ store.viewshed.backend }}</span>
+        </div>
+        <div v-if="store.viewshed.los" class="vs-los" :class="store.viewshed.los">
+          目标 {{ store.viewshed.losDist }} m · {{ store.viewshed.los === 'visible' ? '通视' : '被遮挡' }}
+        </div>
+      </div>
+      <div v-if="store.placement.active || store.placement.busy" class="vs-result">
+        <div class="vs-line">
+          <span class="k">监测布点</span>
+          <span class="num">{{ store.placement.points.length }} 点 · 覆盖 {{ store.placement.coverage }}%</span>
+        </div>
+        <div v-if="store.placement.station" class="vs-sub">
+          <span class="k">观测站</span>
+          <span class="num">
+            ({{ store.placement.station.x.toFixed(0) }}, {{ store.placement.station.z.toFixed(0) }}) · 通视
+            {{ store.placement.stationCoverage }}%
+          </span>
+        </div>
+        <div v-if="store.placement.active" class="vs-metrics">
+          <span><b class="num">{{ store.placement.computeMs }}</b> ms</span>
+          <span class="tag">{{ store.placement.backend }}</span>
+        </div>
+      </div>
+      <div class="hint">{{ analysisHint }}</div>
     </section>
 
     <section class="block">
@@ -328,6 +390,111 @@ function resetCut() {
   .danger-btn:hover {
     background: rgba(255, 91, 91, 0.24);
   }
+}
+
+.vs-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.vs-btn {
+  padding: 8px 6px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--text-2);
+  background: var(--panel-2);
+  border: 1px solid var(--line-strong);
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.vs-btn.active {
+  color: var(--cyan);
+  background: rgba(95, 211, 255, 0.14);
+  border-color: rgba(95, 211, 255, 0.55);
+}
+
+.vs-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+@media (hover: hover) {
+  .vs-btn:hover:not(:disabled) {
+    background: rgba(95, 211, 255, 0.12);
+    color: var(--text);
+  }
+}
+
+.vs-result {
+  margin-top: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.vs-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 11.5px;
+  color: var(--text);
+}
+
+.vs-line .k {
+  color: var(--text-3);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+.vs-metrics {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.vs-metrics b {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.vs-metrics .tag {
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  color: var(--cyan);
+  background: rgba(95, 211, 255, 0.12);
+  border: 1px solid rgba(95, 211, 255, 0.3);
+}
+
+.vs-los {
+  font-size: 11.5px;
+  color: var(--ok);
+}
+
+.vs-los.blocked {
+  color: var(--danger);
+}
+
+.vs-sub {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.vs-sub .k {
+  color: var(--text-3);
+  flex: none;
 }
 
 .stats {

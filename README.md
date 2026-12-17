@@ -33,6 +33,7 @@
 - **地球视图**：顶部「地球」按钮飞到全球视图——所有内容本来就在球上，飞行只是把相机拉到 24000 km；球体完整无缺口，光点 + 光柱 + 脉冲环标记随距离缩放；底图即同一套 z=2 根瓦片（天地图全球影像）。
 - **实景模式**：真实影像地形上叠加合成采场（10 级台阶 + 盘山运输道路开挖）、排土场、尾矿库、选矿厂；20 辆矿卡沿运输路线实时运行（六轮采样渲染地表做最小二乘平面拟合，贴地 + 俯仰/侧倾 + 悬挂平滑 + 坡度重力调制）；9 个监测点（边坡 GNSS / 水位 / 粉尘 / 噪声）。
 - **钻孔交互**：点击/轻触场景中的钻孔（屏幕空间 18 px 容差拾取）弹出详情卡片——孔口标高、孔深、矿层厚度、平均品位 Al₂O₃，4 层地层柱状图 + 沿孔深品位曲线，带「定位该孔」飞行定位与选中高亮环；点空白处/关闭按钮取消选中。
+- **通视分析 · 监测布点（WebGPU compute，WebGL2 走 CPU 兜底）**：点「通视分析」后在地表选观察点，用 TSL compute shader 对 257×257 分析网格逐格做视线步进（每格一个 invocation，WebGPU 实测约 9–20 ms），地表叠加可视域覆盖层（绿=可视 / 红=遮挡）；再点地表检查目标点是否通视（绿/红射线 + 距离）。「自动布点」对采场边缘 24 个候选观测站逐一计算通视（GPU compute），选可通视边坡最多的一处作观测站，再在与其通视的边坡格子里贪心选出 6 个监测点（有效监测半径 150 m、最小间距 100 m），输出观测站通视率与边坡监测覆盖率（实测 6 点覆盖 95%、观测站通视 98.8%、GPU 约 110 ms / CPU 约 330 ms）；场景中显示紫色「站」标记 + 青色编号监测点。
 - **透视模式**：地表半透明，地下矿体按 Al₂O₃ 品位体渲染（TSL 光线步进，72 步前向合成），支持东西向任意剖切面。
 - **钻孔**：42 个合成钻孔，四段地层柱（覆盖层 / 黏土岩 / 铝土矿层 / 灰岩）。
 - **安全预警**：阈值状态机（正常/关注/超限），超限时场景红色脉冲 + 撤离路线动画 + 告警横幅 + 事件流；可点击「模拟边坡位移突增」触发演练。
@@ -47,7 +48,7 @@
 
 | 数据 | 来源 | 说明 |
 |---|---|---|
-| 影像 / 注记 | 天地图 DataServer（`img_w` 至 z=17、`cia_w` 至 z=15） | **需自备天地图浏览器端 key**：复制 `.env.example` 为 `.env.local` 并填 `VITE_TDT_KEY`（响应带 `Access-Control-Allow-Origin: *`，浏览器直连）；按视距与屏幕误差按需加载四叉树瓦片。**离线/内网部署**：`scripts/fetch-dom.mjs` 把演示所需 3120 张影像/注记瓦片（z2–z4 全球、z5–z9 区域、z10–z17 矿区，约 32 MB）下载到 `deploy/dom/`，由 nginx `/dom/` 本地托管，前端用 `VITE_DOM_BASE=/dom` 构建后完全不再访问外网 |
+| 影像 / 注记 | 天地图 DataServer（`img_w` 至 z=17、`cia_w` 至 z=15） | **需自备天地图浏览器端 key**：复制 `.env.example` 为 `.env.local` 并填 `VITE_TDT_KEY`（响应带 `Access-Control-Allow-Origin: *`，浏览器直连）；按视距与屏幕误差按需加载四叉树瓦片。**离线/内网部署**：`scripts/fetch-dom.mjs` 把演示所需 4000 张影像/注记瓦片（z2–z4 全球、z5–z9 区域、z10–z17 矿区，约 42 MB）下载到 `deploy/dom/`，由 nginx `/dom/` 本地托管，前端用 `VITE_DOM_BASE=/dom` 构建后完全不再访问外网 |
 | 地形高程 | AWS Open Data Terrain Tiles（Terrarium 编码，封顶 z=14） | S3 无 CORS 头且国内单张延迟 1–3 s：浏览器经同源批量代理 `/dem-batch?list=z/x/y,...`（`vite.config.ts` 插件，Node 侧并行拉取后一次返回 base64，绕开浏览器同源 6 连接限制），失败回退单张 `/dem/*` 代理；瓦片按 z9/z10/z14 分级共享并后台预热 |
 | 采场 / 矿体 / 钻孔 / 矿卡 / 监测 | 程序化合成 | 仅作演示，不含真实矿山资料 |
 
@@ -98,6 +99,7 @@ src/
     geology/gradeField.ts  # 合成矿体透镜体 → 96×64×96 3D 纹理（品位/矿层掩码）
     geology/volume.ts      # TSL 光线步进体渲染 + 剖切面
     geology/boreholes.ts   # 合成钻孔柱状 + 地层/品位剖面数据（供点击详情卡片）
+    analysis/viewshed.ts   # 通视分析 / 监测布点：TSL compute kernel（WebGPU）+ CPU 兜底 + 可视域覆盖层/标记/射线
     scene/tileLayer.ts     # 球面四叉树瓦片金字塔：分裂/剔除/调度/合成纹理与网格/淡入/祖先兜底/LRU
     scene/siteMarker.ts    # 地球视图站点标记（光点 + 光柱 + 脉冲环，随距离缩放）
     scene/sky.ts           # 渐变天穹、雾、半球光、平行光阴影
@@ -149,6 +151,7 @@ layer.update(camera, container.clientHeight, dt, time);
 - 材质：`MeshStandardNodeMaterial({ vertexColors, roughness 0.95, map, transparent: true, depthWrite: false })`，`opacityNode = alpha × modeAlphaNode`（实景 1 / 透视 0.26），`renderOrder = 4 + z`；叠加物 renderOrder：矿体 30 / 剖切面 31 / 边 32 / 监测环 40 / 撤离路线 42 / 脉冲 44 / 站点标记 60。
 - 体渲染：`Data3DTexture` + `Fn(() => { Loop(72, ...) })` 光线步进；`assign/addAssign` 必须在 `Fn` 内（TSL 要求有 stack）。
 - 透视模式：地形 `transparent + depthWrite=false + renderOrder=4+z`，体渲染 `renderOrder=30`；不透明地物（建筑/矿卡/钻孔）先写深度，透明地形仍能正确遮挡它们。
+- 通视分析 / 监测布点（`analysis/viewshed.ts`）：分析网格 257×257（≈22 m 格距，覆盖整个场地），高度存 `instancedArray` 存储缓冲；TSL compute kernel `Fn(() => {...})().compute(N*N)` 每个格子一个 invocation——从观察点（眼高 2 m）到目标格做视线步进（步长 0.8 格），步进点用双线性采样地形高程与视线高度比较（容差 0.6 m），被挡即 `Break()` 写 0；结果用 `renderer.computeAsync()` 计算、`renderer.getArrayBufferAsync()` 读回，与 CPU 兜底（同一套采样逻辑）逐格结果一致（实测 5381 vs 5385 格，差异仅边界舍入）。WebGL2 后端自动走 CPU 路径（`setForceCPU` 可强制）；布点用同一 kernel 跑 24 个候选观测站，贪心最大覆盖选监测点。可视域覆盖层为 257×257 顶点网格 + `DataTexture`（RGBA，绿=可视/红=遮挡），`renderOrder=26` 叠在瓦片之上。
 - 钻孔拾取：钻孔柱只有 3 m 宽，远景精确射线拾取几乎点不中，改为**屏幕空间拾取**——把 42 个孔口投影到屏幕，点击/轻触落在 18 px（随屏宽 14–26 px）内选最近钻孔；`pointerdown/up` 位移 ≤ 6 px 且 ≤ 500 ms 才算点击（不干扰 OrbitControls 拖动）。详情数据（地层厚度/品位剖面）在 `boreholes.ts` 用独立随机种子生成，不改变原柱状布局。
 - 矿卡贴地/碰撞：`TileLayer.sampleSurfaceHeight(x, z)` 沿当前渲染集找到覆盖该点的实际渲染瓦片，按与 GPU 完全相同的网格分段 + 三角剖分（对角线 b–c）取高度；矿卡每帧在六个车轮接地点采样后做最小二乘平面拟合 `y = a + b·前向 + c·右向`（俯仰 `-atan b`、侧倾 `atan c`），高度/姿态做 45 ms 低通（等效悬挂），上坡减速下坡略快。路线只定义 XZ，高度完全由地表决定。
 - 无头验证环境：SwiftShader 下没有 WebGPU 适配器（走 WebGL2 回退、帧率低）；加 `--enable-gpu --ignore-gpu-blocklist` 可让无头 Chromium 用上本机真实 GPU 与 WebGPU（`zoom-check.mjs` 即如此，160 fps）。真实浏览器（Chrome/Edge 113+）下自动使用 WebGPU。
@@ -156,8 +159,8 @@ layer.update(camera, container.clientHeight, dt, time);
 
 ## 待做
 
-- WebGPU compute 通视分析 / 监测布点（WebGL2 走 CPU 兜底）
 - 更精细的采场道路与建筑模型
+- 通视分析支持多观察点叠加 / 导出可视域栅格
 
 ## 许可
 

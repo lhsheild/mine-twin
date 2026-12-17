@@ -41,15 +41,17 @@ def main():
     # 1) 目录
     exec_cmd(cli, f"mkdir -p {WEB_ROOT}/dem {WEB_ROOT}/dom /var/cache/nginx/mine_dem /tmp/minetwin-deploy")
 
-    # 2) 上传
+    # 2) 上传（dist 必需；dem / dom 瓦片包可选，存在才上传并解包，否则保留服务器上已有的）
     sftp = cli.open_sftp()
-    for name in ("dist.tar.gz", "dem.tar.gz"):
-        local = os.path.join(HERE, name)
-        if not os.path.exists(local):
-            raise SystemExit(f"missing {local}")
-        remote = f"/tmp/minetwin-deploy/{name}"
-        print("upload", name, f"{os.path.getsize(local)/1024/1024:.1f} MB")
-        sftp.put(local, remote, confirm=True)
+    dist_tar = os.path.join(HERE, "dist.tar.gz")
+    if not os.path.exists(dist_tar):
+        raise SystemExit(f"missing {dist_tar}")
+    print("upload dist.tar.gz", f"{os.path.getsize(dist_tar)/1024/1024:.1f} MB")
+    sftp.put(dist_tar, "/tmp/minetwin-deploy/dist.tar.gz", confirm=True)
+    has_dem = os.path.exists(os.path.join(HERE, "dem.tar.gz"))
+    if has_dem:
+        print("upload dem.tar.gz", f"{os.path.getsize(os.path.join(HERE, 'dem.tar.gz'))/1024/1024:.1f} MB")
+        sftp.put(os.path.join(HERE, "dem.tar.gz"), "/tmp/minetwin-deploy/dem.tar.gz", confirm=True)
     dom_tar = os.path.join(HERE, "dom.tar.gz")
     has_dom = os.path.exists(dom_tar)
     if has_dom:
@@ -61,9 +63,10 @@ def main():
     # 3) 清空旧静态文件（保留 dem / dom 目录）+ 解包
     cmd = (
         f"find {WEB_ROOT} -mindepth 1 -maxdepth 1 ! -name dem ! -name dom -exec rm -rf {{}} +; "
-        f"tar -xzf /tmp/minetwin-deploy/dist.tar.gz -C {WEB_ROOT} && "
-        f"tar -xzf /tmp/minetwin-deploy/dem.tar.gz -C {WEB_ROOT}/dem"
+        f"tar -xzf /tmp/minetwin-deploy/dist.tar.gz -C {WEB_ROOT}"
     )
+    if has_dem:
+        cmd += f" && tar -xzf /tmp/minetwin-deploy/dem.tar.gz -C {WEB_ROOT}/dem"
     if has_dom:
         cmd += f" && tar -xzf /tmp/minetwin-deploy/dom.tar.gz -C {WEB_ROOT}/dom"
     cmd += (

@@ -60,6 +60,37 @@ export const store = reactive({
   /** 当前选中的钻孔（点击场景中的钻孔柱弹出详情卡片） */
   selectedBorehole: null as BoreholeInfo | null,
 
+  /** 通视分析（WebGPU compute / CPU 兜底） */
+  viewshed: {
+    active: false,
+    picking: false,
+    busy: false,
+    observer: null as { x: number; z: number; h: number } | null,
+    target: null as { x: number; z: number; h: number } | null,
+    coverage: 0,
+    visible: 0,
+    total: 0,
+    computeMs: 0,
+    backend: '' as '' | 'WebGPU' | 'CPU',
+    los: '' as '' | 'visible' | 'blocked',
+    losDist: 0,
+    hint: '点击「通视分析」后在地表选一个观察点',
+  },
+
+  /** 监测布点（自动选点方案） */
+  placement: {
+    active: false,
+    busy: false,
+    station: null as { x: number; z: number; h: number } | null,
+    stationCoverage: 0,
+    points: [] as { x: number; z: number; h: number; gain: number }[],
+    coverage: 0,
+    slopeCells: 0,
+    computeMs: 0,
+    backend: '' as '' | 'WebGPU' | 'CPU',
+    hint: '自动选观测站与 6 个监测点：均与观测站通视并使边坡监测覆盖率最大',
+  },
+
   sensors: [] as SensorView[],
   events: [] as EventView[],
   alarm: null as AlarmView | null,
@@ -82,9 +113,15 @@ export const engineApi: {
   focusBorehole: ((index: number) => void) | null;
   /** 取消钻孔选中 */
   clearBorehole: (() => void) | null;
+  /** 通视分析按钮：未开始→进入选点；选点中→取消；已有结果→清除 */
+  toggleViewshed: (() => void) | null;
+  /** 监测布点按钮：未开始→计算；已有结果→清除 */
+  togglePlacement: (() => void) | null;
 } = {
   triggerSlopeSpike: null,
   focusView: null,
   focusBorehole: null,
   clearBorehole: null,
+  toggleViewshed: null,
+  togglePlacement: null,
 };

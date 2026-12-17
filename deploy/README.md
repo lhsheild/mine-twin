@@ -23,9 +23,9 @@ nginx 路由：
 - z10：锚点周围 7×7（±3 格 ≈ ±108 km）——供 z13 瓦片共用
 - z14：锚点周围 9×9（±4 格 ≈ ±9 km）——供 z≥14 瓦片使用
 
-本地 DOM 瓦片（`deploy/dom/`，共 3120 张 ≈ 32 MB，`scripts/fetch-dom.mjs` 下载，需要天地图 key 只在下载时用）：
+本地 DOM 瓦片（`deploy/dom/`，共 4000 张 ≈ 42 MB，`scripts/fetch-dom.mjs` 下载，需要天地图 key 只在下载时用）：
 
-- `img_w`（影像）：z2–z4 全球；z5–z9 锚点周边（±3…±7 格）；z10–z17 矿区（±2…±8 格）
+- `img_w`（影像）：z2–z4 全球；z5–z9 锚点周边（±3…±7 格）；z10–z17 矿区（±3…±10 格）
 - `cia_w`（注记）：z2–z15（天地图注记封顶 z15，z16/z17 由前端从 z15 裁切放大）
 
 ## 部署步骤（离线模式：不依赖外网）
@@ -36,7 +36,7 @@ ssh -p <ssh-port> root@<server> 'apt-get update && apt-get install -y nginx'
 
 # 1) 下载瓦片（已下载过的会跳过）
 node scripts/fetch-dem.mjs      # -> deploy/dem/（179 张）
-node scripts/fetch-dom.mjs      # -> deploy/dom/（3120 张，读 .env.local 的 VITE_TDT_KEY）
+node scripts/fetch-dom.mjs      # -> deploy/dom/（4000 张，读 .env.local 的 VITE_TDT_KEY）
 
 # 2) 构建离线包：DEM 走同源 /dem/，影像/注记走同源 /dom/
 #    （Git Bash 下务必加 MSYS_NO_PATHCONV=1，否则 /dom 会被转换成 Windows 路径）

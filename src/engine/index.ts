@@ -10,6 +10,7 @@ import { createBoreholes } from './geology/boreholes';
 import { buildGradeField, oreBoundsFor } from './geology/gradeField';
 import { createOreVolume } from './geology/volume';
 import { createMonitoring } from './scene/monitoring';
+import { createAnalysis, type AnalysisPoint } from './analysis/viewshed';
 import { TileLayer, MAX_TILE_Z, type TileLayerStats } from './scene/tileLayer';
 import { createSiteMarker } from './scene/siteMarker';
 import { loadDem, prefetchTerrain } from './geo/dem';
@@ -176,6 +177,9 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
   const monitoring = createMonitoring(terrain, sim);
   detailRoot.add(monitoring.group);
 
+  // 通视分析 / 监测布点（WebGPU compute，WebGL2 走 CPU 兜底）
+  const analysis = createAnalysis(terrain, renderer, detailRoot);
+
   // 远景站点标记
   const marker = createSiteMarker();
   scene.add(marker.group);
@@ -280,6 +284,95 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
   };
   engineApi.clearBorehole = () => selectBorehole(-1);
 
+  // ---------- 通视分析 / 监测布点 ----------
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  const pickTerrainAt = (clientX: number, clientY: number): AnalysisPoint | null => {
+    const rect = renderer.domElement.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return null;
+    ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1);
+    raycaster.setFromCamera(ndc, camera);
+    const hit = layer.pickTerrain(raycaster);
+    if (!hit) return null;
+    return { x: hit.x, z: hit.z, h: hit.y };
+  };
+
+  const runViewshedAt = async (pt: AnalysisPoint) => {
+    store.viewshed.busy = true;
+    store.viewshed.observer = { ...pt };
+    store.viewshed.target = null;
+    store.viewshed.los = '';
+    store.viewshed.losDist = 0;
+    store.viewshed.hint = '通视计算中…';
+    const res = await analysis.setObserver(pt);
+    store.viewshed.busy = false;
+    if (!res) return;
+    store.viewshed.active = true;
+    store.viewshed.coverage = +(res.coverage * 100).toFixed(1);
+    store.viewshed.visible = res.visible;
+    store.viewshed.total = res.total;
+    store.viewshed.computeMs = +res.ms.toFixed(1);
+    store.viewshed.backend = res.backend;
+    store.viewshed.hint = '再次点击地表检查目标点是否通视；点「清除」退出';
+  };
+
+  const clearViewshedState = () => {
+    store.viewshed.active = false;
+    store.viewshed.picking = false;
+    store.viewshed.busy = false;
+    store.viewshed.observer = null;
+    store.viewshed.target = null;
+    store.viewshed.los = '';
+    store.viewshed.losDist = 0;
+    store.viewshed.coverage = 0;
+    store.viewshed.hint = '点击「通视分析」后在地表选一个观察点';
+    analysis.clearViewshed();
+  };
+  const clearPlacementState = () => {
+    store.placement.active = false;
+    store.placement.busy = false;
+    store.placement.station = null;
+    store.placement.stationCoverage = 0;
+    store.placement.points = [];
+    store.placement.coverage = 0;
+    store.placement.hint = '自动选观测站与 6 个监测点：均与观测站通视并使边坡监测覆盖率最大';
+    analysis.clearPlacement();
+  };
+  engineApi.toggleViewshed = () => {
+    if (store.viewshed.picking) {
+      store.viewshed.picking = false;
+      store.viewshed.hint = '点击「通视分析」后在地表选一个观察点';
+      return;
+    }
+    if (store.viewshed.active || store.viewshed.busy) {
+      clearViewshedState();
+      return;
+    }
+    store.viewshed.picking = true;
+    store.viewshed.hint = '点击地表设置观察点（建议选采场边缘或高处）';
+  };
+  engineApi.togglePlacement = () => {
+    if (store.placement.busy) return;
+    if (store.placement.active) {
+      clearPlacementState();
+      return;
+    }
+    store.placement.busy = true;
+    store.placement.hint = '布点计算中…';
+    void analysis.computePlacement().then((res) => {
+      store.placement.busy = false;
+      store.placement.active = res.points.length > 0;
+      store.placement.station = res.station ? { x: +res.station.x.toFixed(1), z: +res.station.z.toFixed(1), h: +res.station.h.toFixed(1) } : null;
+      store.placement.stationCoverage = +(res.stationCoverage * 100).toFixed(1);
+      store.placement.points = res.points.map((p) => ({ x: +p.x.toFixed(1), z: +p.z.toFixed(1), h: +p.h.toFixed(1), gain: p.gain }));
+      store.placement.coverage = +(res.coverage * 100).toFixed(1);
+      store.placement.slopeCells = res.slopeCells;
+      store.placement.computeMs = +res.ms.toFixed(1);
+      store.placement.backend = res.backend;
+      store.placement.hint = `观测站可通视 ${store.placement.stationCoverage}% 边坡；选出 ${res.points.length} 个通视监测点`;
+    });
+  };
+
   // 点击/轻触落在孔口 18 px 内即选中最近钻孔（钻孔柱只有 3 m 宽，精确射线拾取在远景几乎点不中）
   const projV = new THREE.Vector3();
   const pickScreen = (clientX: number, clientY: number): number => {
@@ -315,7 +408,26 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
   const onPointerUp = (e: PointerEvent) => {
     if (performance.now() - downT > 500) return;
     if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6) return;
-    if (!detailRoot.visible || !store.showBoreholes) return;
+    if (!detailRoot.visible) return;
+    // 通视分析模式：点地表设观察点 / 目标点
+    if (store.viewshed.picking || store.viewshed.active) {
+      if (store.viewshed.busy) return;
+      const pt = pickTerrainAt(e.clientX, e.clientY);
+      if (!pt) return;
+      if (store.viewshed.picking) {
+        store.viewshed.picking = false;
+        void runViewshedAt(pt);
+      } else {
+        store.viewshed.target = { ...pt };
+        const res = analysis.setTarget(pt);
+        if (res) {
+          store.viewshed.los = res.visible ? 'visible' : 'blocked';
+          store.viewshed.losDist = Math.round(res.dist);
+        }
+      }
+      return;
+    }
+    if (!store.showBoreholes) return;
     const idx = pickScreen(e.clientX, e.clientY);
     if (idx >= 0) selectBorehole(idx);
     else if (store.selectedBorehole) selectBorehole(-1);
@@ -329,8 +441,14 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
   let lastBore = true;
   let lastTrucks = true;
   let lastSensors = true;
+  let lastCursor = '';
 
   const applyState = () => {
+    const cursor = store.viewshed.picking ? 'crosshair' : '';
+    if (cursor !== lastCursor) {
+      lastCursor = cursor;
+      renderer.domElement.style.cursor = cursor;
+    }
     if (store.mode !== lastMode) {
       lastMode = store.mode;
       const xray = store.mode === 'xray';
@@ -489,6 +607,7 @@ export async function createMineEngine(container: HTMLElement): Promise<MineEngi
     trucks,
     boreholes,
     monitoring,
+    analysis,
     sim,
     marker,
     terrain,

@@ -734,6 +734,26 @@ export class TileLayer {
     return this.sampleNodeHeight(drawn, ll.lon, ll.lat);
   }
 
+  /** 射线拾取当前渲染的瓦片地表（返回世界坐标交点，无命中返回 null） */
+  pickTerrain(raycaster: THREE.Raycaster): THREE.Vector3 | null {
+    const sph = new THREE.Sphere();
+    const cands: TileNode[] = [];
+    for (const n of this.renderSet) {
+      if (!n.mesh) continue;
+      sph.center.copy(n.center);
+      sph.radius = n.radius;
+      if (!raycaster.ray.intersectsSphere(sph)) continue;
+      cands.push(n);
+    }
+    const o = raycaster.ray.origin;
+    cands.sort((a, b) => o.distanceTo(a.center) - a.radius - (o.distanceTo(b.center) - b.radius));
+    for (const n of cands) {
+      const hits = raycaster.intersectObject(n.mesh!, false);
+      if (hits.length) return hits[0].point.clone();
+    }
+    return null;
+  }
+
   /** 复现 buildTile 中某个网格顶点的高度 */
   private vertexHeight(node: TileNode, i: number, j: number): number {
     const seg = node.seg || 1;
