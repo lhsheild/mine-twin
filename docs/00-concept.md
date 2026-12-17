@@ -94,6 +94,8 @@
 35. **路面「悬空 / 被地形穿插」的两层根因**：① **贴合**——路面面片原本按解析平面（`road.hs` + 固定横断面）生成，而粗 LOD 渲染瓦片是按粗网格三角剖分的面，道路边缘与解析面可差 2.9 m，于是出现锯齿边缘与局部「悬空补丁」。改为每个顶点（路面 1800×7 + 挡墙 + 桩）都按 `TileLayer.sampleSurfaceHeight(x,z)` 采样**当前实际渲染瓦片网格** + 横断面抬升量生成，`TileLayer` 新增 `surfaceRev`（渲染集签名变化计数），`roads.update()` 检测到变化后去抖 140 ms 整体重采样（含重算法线/包围球），矿卡再叠加 `ROAD_LIFT = 0.5` 落在路面上；② **浮点精度**——`vertexHeight` 复现网格顶点时纬度直接用 float64，而 `buildTile` 把纬度先存进 `Float32Array` 再用；在采场台阶陡坎/道路过渡带，约 1e-7 的纬度差会翻转台阶序号（`floor(t·10)`），复现高度与真实网格相差可达 9.4 m，导致按采样值抬起的路面反而被埋。统一用 `Math.fround` 后复现误差降到 1 cm 量级。
 36. **球面瓦片地形相对本地坐标整体错位（162° 偏航）**：`lonLatToDir` 原本用「把锚点方向 `p0` 最小旋转到 +Y」的 Rodrigues 公式。它确实把锚点放到了球顶，但绕 `p0×up` 轴的旋转会带来随锚点经度变化的额外偏航——本项目锚点（107.62°E）处约 162°，于是**整张球面瓦片地形被绕 Y 轴旋转了 162°** 才落到世界里，而建筑/道路/钻孔/合成采场都是用本地 ENU 坐标（X 东、−Z 北）直接摆放的：肉眼远看似乎「都在场地上」，实则瓦片上的 DEM 与合成地形在本地坐标里对不上（路面采样点处网格高度差 5–10 m、建筑底部悬空/埋入）。修复：显式构造锚点 ENU 基（东 / 天顶 / 北），`lonLatToDir` 直接投影 `x = v·east, y = v·up, z = −v·north`；同时把 `M_PER_DEG_LAT` 从 `110540` 改为球面大圆值 `R·π/180`（与瓦片切向尺度严格一致，消除场地边缘约 1.5 m 的线性化误差）。验证：全场地 20+ 采样点「渲染网格射线高度」与 `sampleSurfaceHeight` 一致到厘米级。教训：单球面 + 线性本地 ENU 坐标混用时，必须先断言「本地坐标点 ↔ 瓦片顶点世界坐标」的往返一致性，再谈贴地。
 
+37. **公网 HTTP 访问时切不到 WebGPU**：浏览器只在安全上下文（`https://` 或 `localhost` / `127.0.0.1`）里暴露 `navigator.gpu`。部署在 `http://<公网 IP>:<端口>` 时 `window.isSecureContext === false`、`navigator.gpu === undefined`，`WebGPURenderer` 只能回退 WebGL2——这不是切换逻辑的问题。排查：对比 `isSecureContext` / `'gpu' in navigator` / `requestAdapter()` 即可确认。改进：`engine/backend.ts` 区分 `insecure` / `no-api` / `no-adapter` 三种回退原因，顶栏徽标 tooltip 与点击提示明确说明；`forceWebGL: pref === 'webgl2'` 走 three 官方开关。要在公网用 WebGPU 需上 HTTPS，或把该源加入 Chrome 的 `unsafely-treat-insecure-origin-as-secure` 白名单，或经 SSH 隧道用 `http://127.0.0.1:<端口>` 访问（localhost 是安全上下文）。
+
 ## 5. 运行方式
 
 ```bash

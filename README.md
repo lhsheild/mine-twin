@@ -39,7 +39,7 @@
 - **透视模式**：地表半透明，地下矿体按 Al₂O₃ 品位体渲染（TSL 光线步进，72 步前向合成），支持东西向任意剖切面。
 - **钻孔**：42 个合成钻孔，四段地层柱（覆盖层 / 黏土岩 / 铝土矿层 / 灰岩）。
 - **安全预警**：阈值状态机（正常/关注/超限），超限时场景红色脉冲 + 撤离路线动画 + 告警横幅 + 事件流；可点击「模拟边坡位移突增」触发演练。
-- **渲染后端**：优先 WebGPU（WGSL），浏览器不支持时自动回退 WebGL2（GLSL），顶栏实时显示当前后端。**可手动切换**：点击顶栏后端徽标（WebGPU ⇄ WebGL2）即可强制切换，或使用 URL 参数 `?backend=webgl2` / `?backend=webgpu`（偏好写入 localStorage）；切换时原地销毁并重建引擎（不刷新页面），WebGL2 后端下通视分析/监测布点自动走 CPU 兜底。
+- **渲染后端**：优先 WebGPU（WGSL），浏览器不支持时自动回退 WebGL2（GLSL），顶栏实时显示当前后端。**可手动切换**：点击顶栏后端徽标（WebGPU ⇄ WebGL2）即可强制切换，或使用 URL 参数 `?backend=webgl2` / `?backend=webgpu`（偏好写入 localStorage）；切换时原地销毁并重建引擎（不刷新页面），WebGL2 后端下通视分析/监测布点自动走 CPU 兜底。**注意**：浏览器只在**安全上下文**（HTTPS 或 `localhost` / `127.0.0.1`）暴露 `navigator.gpu`——用 `http://<公网 IP>:端口` 访问时无法使用 WebGPU，只能回退 WebGL2（点击徽标会给出原因提示；可用 `chrome://flags/#unsafely-treat-insecure-origin-as-secure` 把该源加入白名单，或通过 SSH 隧道映射到本机 localhost 访问）。
 - **移动浏览器兼容**：手机 / 平板触屏可用，桌面端布局不受影响：
   - 触屏手势：单指旋转、双指捏合缩放 + 平移（OrbitControls 触摸映射），画布 `touch-action: none`，禁用双击缩放与下拉刷新，`100dvh` 适配地址栏伸缩，`viewport-fit=cover` + `env(safe-area-inset-*)` 适配刘海屏；
   - 响应式 HUD（≤900px）：顶栏压成两行（品牌 + 后端/FPS，视图按钮独立一行可横向滑动），左右面板改为底部抽屉（底部工具条「控制 / 监测 / 透视·实景」切换，带遮罩与「完成」按钮），告警横幅贴顶自适应，图例隐藏，监测指标改两列网格；手机横屏（高度 ≤480px）顶栏再压成单行；
@@ -145,7 +145,7 @@ layer.update(camera, container.clientHeight, dt, time);
 - 换站点：改 `mercator.ts` 的锚点 `ANCHOR` 即可，瓦片、影像、高程全部自动跟随，不绑定广西。
 - 换影像 / 高程源：改 `tdtUrl()` 与 `dem.ts` 的取数地址（`demLevelFor()` 决定各层级共享哪一级 DEM）。
 - 不要矿山合成工程：`siteFeatures.ts` 的 `applySynthetic` 只作用于 z≥14 且靠近场地的瓦片，去掉后就是纯影像 + DEM 地形。
-- 算法细节与踩坑记录见 [docs/00-concept.md](docs/00-concept.md)（含 36 条踩坑：父节点回退渲染巨块、地平线角剔除、根瓦片常驻与 LRU、DEM 批量代理、矿车贴地、道路贴合与锚点 ENU 基等）。
+- 算法细节与踩坑记录见 [docs/00-concept.md](docs/00-concept.md)（含 37 条踩坑：父节点回退渲染巨块、地平线角剔除、根瓦片常驻与 LRU、DEM 批量代理、矿车贴地、道路贴合与锚点 ENU 基等）。
 
 ## 技术要点
 
